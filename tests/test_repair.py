@@ -78,12 +78,23 @@ class RepairTests(unittest.TestCase):
                 self.assertFalse(f.needs_recovery(YM))
                 self.assertTrue(f.collect_month(YM,'key',True,repair=True)['skipped'])
                 self.assertEqual(api.call_count,2)
-    def test_legacy_not_overwritten(self):
-        with tempfile.TemporaryDirectory() as td,patch.object(f,'DATA',Path(td)),patch.object(f,'districts_for',return_value={'11110':['서울','종로']}):
-            p=Path(td)/f'{YM}.json';u.write_json(p,{'schema':2,'source':'legacy','month':YM,'rows':[row()]})
+    def test_legacy_not_overwritten_partial(self):
+        districts={str(n).zfill(5):['서울','종로'] for n in range(200)}
+        with tempfile.TemporaryDirectory() as td,patch.object(f,'ROOT',Path(td)),patch.object(f,'DATA',Path(td)/'data'),patch.object(f,'districts_for',return_value=districts):
+            p=Path(td)/'data'/f'{YM}.json';u.write_json(p,{'schema':2,'source':'legacy','month':YM,'rows':[row()]})
             before=p.read_bytes()
-            with patch.object(f,'get_all') as api:
-                self.assertTrue(f.collect_month(YM,'key',True,repair=True)['skipped'])
-                api.assert_not_called()
+            def api(k,c,*args):
+                if k=='rent' and c=='00001':raise f.ApiError('temporary')
+                return [sale()] if k=='trade' else [rent()]
+            with patch.object(f,'get_all',side_effect=api):
+                out=f.collect_month(YM,'key',True,repair=True)
+                self.assertTrue(out['staged']);self.assertFalse(out['saved'])
             self.assertEqual(before,p.read_bytes())
+            self.assertEqual(out['coverage']['rentFresh'],199)
+            with patch.object(f,'get_all',return_value=[rent()]) as api:
+                out=f.collect_month(YM,'key',True,repair=True)
+                api.assert_called_once_with('rent','00001',YM,'key')
+            self.assertTrue(out['saved'])
+            self.assertEqual(json.loads(p.read_text())['source'],'molit')
+            self.assertFalse(f.stage_path(YM).exists())
 if __name__=='__main__':unittest.main()

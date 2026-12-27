@@ -12,3 +12,10 @@ const missing={months:all.months.filter(x=>x.month!==202612)};r=summarize(missin
 r=summarize(all,202605,202701);assert.deepEqual(r.unknownMonth,[202701]);assert.equal(r.months,9);
 assert.equal(summarize(all,202699,202612),null);
 console.log('Unified DATA GUARD coverage checks passed (16 assertions)');
+const legacy={month:202504,source:'legacy',targetDistricts:252,recoveryProgress:{expected:252,fresh:252,rentFresh:251}};
+r=summarize({months:[legacy,good(202505,252)]},202504,202505);
+assert.equal(r.tradePct,null);assert.equal(r.fullExpected,504);assert.equal(r.verifiedTradePct,50);assert.equal(r.stagedTrade,252);assert.equal(r.stagedRent,251);
+assert.deepEqual(r.unpublished,[202504]);
+r=summarize({months:[good(202504,252),good(202505,252)]},202504,202505);
+assert.equal(r.tradePct,100);assert.equal(r.rentPct,100);
+console.log('Historical coverage staging tests passed');

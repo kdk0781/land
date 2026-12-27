@@ -43,7 +43,7 @@ class LiveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td,patch.object(f,'DATA',Path(td)):
             self.assertEqual(f.choose_months(202612,None,None,'fast'),[202612])
             self.assertEqual(f.choose_months(202612,None,None,'daily'),[202612,202611])
-            self.assertEqual(f.choose_months(202612,None,None,'repair',202610),[202611,202612,202605,202606,202607,202608,202609,202610])
+            self.assertEqual(f.choose_months(202612,None,None,'repair',202610),[202611,202612,*f.months_between(202504,202610)])
             self.assertEqual(f.choose_months(202612,202605,202607,'manual'),[202607,202606,202605])
     def test_api_budget(self):
         with patch.dict(f.CALLS,trade=0),patch.dict(f.BUDGET,trade=1),patch.dict(f.BLOCKED,{},clear=True):

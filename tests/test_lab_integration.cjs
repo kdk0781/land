@@ -24,7 +24,7 @@ const code=fs.readFileSync(path.join(root,'js/lab-ui.js'),'utf8');
 const run=s=>vm.runInContext(s,ctx);
 (async()=>{
  await vm.runInContext(code,ctx);
- assert.equal(elems.results.hidden,false);assert.match(elems.kpis.innerHTML,/관측 매매 거래량/);
+ assert.equal(elems.results.hidden,false);assert.match(elems.kpis.innerHTML,/매매 거래량\(해제 제외\)/);
  assert.ok(run('activeRows.length')>0);assert.ok(run('unitList.length')>1);
  const loaded=run('rows.length');assert.equal(loaded,manifest.months.slice(-6).reduce((n,m)=>n+m.count,0));
  const id=run('unitList[0].id');run('togglePick('+JSON.stringify(id)+')');assert.equal(run('picks.length'),1);assert.match(elems.compare.innerHTML,/compare-card/);
