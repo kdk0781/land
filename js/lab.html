@@ -1,20 +1,18 @@
 <!doctype html>
-<html lang="ko" data-theme="dark">
+<html lang="ko" data-theme="dark" data-suite="lab">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b1421"><title>RealDash | 실거래 분석실</title>
 <link rel="stylesheet" href="../css/lab.css?v=2.4">
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch{}</script>
 <script src="lab-core.js?v=2.4" defer></script><script src="lab-ui.js?v=2.4" defer></script>
+<link rel="stylesheet" href="../css/suite.css?v=2.5">
+<script src="../js/suite.js?v=2.5" defer></script>
 </head>
 <body>
-<header class="shell"><div class="head">
-<a class="brand" href="../index.html"><span class="logo">R</span><span><b>RealDash</b><small>실거래 분석실</small></span></a>
-<nav aria-label="서비스 메뉴"><a href="../index.html">시세표</a><a href="signal.html">LAND SIGNAL</a><a class="active" aria-current="page" href="lab.html">분석실</a></nav>
-<button id="theme" class="icon-btn" aria-label="테마 변경">☾</button>
-</div></header>
+<header class="shell rd-suite-header"><div class="rd-suite-top"><a class="rd-suite-brand" href="../index.html"><span class="rd-suite-mark" aria-hidden="true">R</span><span class="rd-suite-name">RealDash</span></a><nav class="rd-suite-nav" aria-label="서비스 메뉴"><a data-suite-page="realdash" href="../index.html">실거래 시세표</a><a data-suite-page="signal" href="signal.html">LAND SIGNAL</a><a data-suite-page="lab" href="lab.html" class="is-current" aria-current="page">MARKET LAB</a><a data-suite-page="guard" href="signal.html#data-guard">DATA GUARD</a></nav><div class="rd-suite-actions"><button id="theme" class="rd-suite-icon" type="button" aria-label="테마 변경">☾</button></div></div></header>
 <main>
-<div class="page-head"><div><h1>실거래 분석실</h1><p class="muted">지역·단지·면적별 실거래를 비교하고 가격 분포를 확인하세요.</p></div><div class="actions"><button id="refresh">데이터 갱신</button><button id="share">조회 조건 공유</button></div></div>
+<div class="page-head"><div><h1>MARKET LAB</h1><p class="muted">지역·단지·면적별 실거래를 비교하고 가격 분포를 확인하세요.</p></div><div class="actions"><button id="refresh">데이터 갱신</button><button id="share">조회 조건 공유</button></div></div>
 <div class="status" id="status" role="status" aria-live="polite">공개 데이터 목록 확인 중…</div>
 <section class="panel filter-panel" aria-label="분석 조건">
 <div class="section-head"><h2>조회 조건</h2><button id="reset" class="ghost">초기화</button></div>
