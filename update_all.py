@@ -91,7 +91,7 @@ def build_manifest():
         months.append({'month':ym,'file':f'data/{p.name}','hash':hashlib.sha256(raw).hexdigest()[:16],
             'source':obj['source'],'fetchedAt':obj.get('fetchedAt'),'count':len(rows),
             'activeCount':sum(r[10] is not True for r in rows),'latestDate':max((r[6]*100+r[7] for r in rows),default=None),
-            'regions':sorted(set(r[0] for r in rows)),'coverage':obj.get('coverage'),'lastSeenDate':max((d for d in obj.get('firstSeen',[]) if d),default=None)})
+            'regions':sorted(set(r[0] for r in rows)),'coverage':obj.get('coverage'),'lastSeenDate':max((d for d in obj.get('firstSeen',[]) if d),default=None),**({'smartValidation':obj['smartValidation']} if obj.get('smartValidation') else {})})
     # Public coverage and unpublished recovery checkpoints are deliberately
     # separate. Never give a legacy month credit before atomic publication.
     from district_rules import districts_for
@@ -105,6 +105,7 @@ def build_manifest():
             obj=json.loads(checkpoint.read_text(encoding='utf-8'));validate_month(obj,ym)
             c=obj['coverage']
             m['recoveryProgress']={k:c[k] for k in ('expected','fresh','rentFresh','failed','rentFailed')}
+            if obj.get('smartValidation'):m['smartValidation']=obj['smartValidation']
     if not months: raise ValueError('월별 데이터 없음')
     manifest={'schema':2,'fields':FIELDS,'months':months,'lastApiUpdate':max((m['fetchedAt'] for m in months if m['fetchedAt']),default=None),'latestDate':max((m['latestDate'] for m in months if m['latestDate'] is not None),default=None),'total':sum(m['count'] for m in months)}
     status=ROOT/'collection_status.json'

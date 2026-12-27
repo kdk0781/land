@@ -9,6 +9,7 @@ from urllib.error import HTTPError, URLError
 from xml.etree import ElementTree as ET
 from update_all import ROOT, DATA, write_json, validate_month, migrate_legacy, build_manifest
 from recovery_journal import Journal, atomic
+from smart_validation import validate_legacy, compare_provinces
 
 KST=timezone(timedelta(hours=9))
 ENDPOINTS={'trade':'https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev',
@@ -191,7 +192,7 @@ def rent_lookup(part):
         return {tuple(r[:4]):r[4:] for r in part['rentStats']}
     # Migration: retain v2.1 rent values for already matched sale rows.
     return {rent_key(r):[r[9],r[14]] for r in part['rows'] if r[9]>0 and r[13]}
-def collect_district(code,area,ym,key,prior,with_rent,with_trade=True):
+def collect_district(code,area,ym,key,prior,with_rent,with_trade=True,allow_drop=False):
     """Each service is independent. Never replace the other on request failure."""
     a={**(prior or blank())}
     a['rows']=[list(r) for r in a['rows']]
@@ -206,6 +207,8 @@ def collect_district(code,area,ym,key,prior,with_rent,with_trade=True):
             rent_map=rent_lookup(a)
             rows=[];first=[]
             for r in t:
+                reported=value(r,'sggCd','지역코드')
+                if reported.isdigit() and len(reported)==5 and reported!=code:raise ApiError('API 지역 코드 불일치')
                 dong,apt,jibun,sq=identity(r)
                 if not dong or not apt:raise ApiError('단지/법정동 누락')
                 y=int(value(r,'dealYear','년'));m=int(value(r,'dealMonth','월'));day=int(value(r,'dealDay','일'))
@@ -219,7 +222,7 @@ def collect_district(code,area,ym,key,prior,with_rent,with_trade=True):
                 first.append(oldseen[k].popleft() if oldseen[k] else int(now_kst().strftime('%Y%m%d')) if prior and prior.get('tradeAt') else None)
                 rows.append(row)
             valid_trade_rows(rows,ym)
-            if len(a['rows'])>=10 and len(rows)<len(a['rows'])*.8:raise ApiError('기존 지역 거래 건수 20% 초과 감소 — 기존 유지')
+            if not allow_drop and len(a['rows'])>=10 and len(rows)<len(a['rows'])*.8:raise ApiError('기존 지역 거래 건수 20% 초과 감소 — 기존 유지')
             if a['rows'] and not rows:raise ApiError('기존 거래 존재, 신규 0건 — 기존 유지')
             a.update(rows=rows,firstSeen=first,tradeAt=stamp(),tradePending=False)
         except Exception as e:
@@ -338,25 +341,24 @@ def collect_month(ym,key,with_rent,repair=False):
     # No safe way to overlay a partial snapshot onto rows without district codes.
     # Even when a new month has no sale rows yet, save independent
     # rent successes and exact pending flags for the next run.
-    rows=[];first=[];slices={}
-    # Keep old slices even if boundaries were changed; don't silently delete data.
-    for c,a in sorted(parts.items()):
-        meta={k:a[k] for k in ('tradeAt','rentAt','tradePending','rentPending','rentStats','tradeAttemptAt','rentAttemptAt','tradeError','rentError') if k in a}
-        slices[c]={'start':len(rows),'count':len(a['rows']),**meta}
-        rows.extend(a['rows']);first.extend(a['firstSeen'])
+    def assemble():
+        rows=[];first=[];slices={}
+        for c,a in sorted(parts.items()):
+            meta={k:a[k] for k in ('tradeAt','rentAt','tradePending','rentPending','rentStats','tradeAttemptAt','rentAttemptAt','tradeError','rentError') if k in a}
+            slices[c]={'start':len(rows),'count':len(a['rows']),**meta}
+            rows.extend(a['rows']);first.extend(a['firstSeen'])
+        coverage=coverage_for(district,parts,with_rent)
+        fetched=max((a['tradeAt'] for a in parts.values() if a.get('tradeAt')),default=(old or {}).get('fetchedAt'))
+        obj={'schema':2,'month':ym,'source':'molit','fetchedAt':fetched,'repairVersion':2,'districtCount':len(district),
+             'districtCodes':sorted(district),'coverage':coverage,'districtSlices':slices,'firstSeen':first,'rows':rows}
+        validate_month(obj,ym)
+        return obj
+    obj=assemble();rows=obj['rows'];coverage=obj['coverage']
+    mt=coverage['pendingTrade'];mr=coverage['pendingRent']
     if old and old.get('rows') and not rows:
         result['note']='전국 매매 0건 — 기존 월 유지';return result
     if old and old.get('source')=='molit' and len(rows)<len(old['rows'])*.8:
         result['note']='월 전체 20% 초과 급감 — 기존 월 유지';return result
-    coverage=coverage_for(district,parts,with_rent)
-    mt=coverage['pendingTrade'];mr=coverage['pendingRent']
-    # Never mark a rent-only recovery as a fresh sale fetch.
-    trade_success=result['success']>0
-    fetched=max((a['tradeAt'] for a in parts.values() if a.get('tradeAt')),default=(old or {}).get('fetchedAt'))
-    obj={'schema':2,'month':ym,'source':'molit','fetchedAt':fetched,'repairVersion':2,'districtCount':len(district),
-         'districtCodes':sorted(district),'coverage':coverage,
-         'districtSlices':slices,'firstSeen':first,'rows':rows}
-    validate_month(obj,ym)
     if staging:
         # Store successful services independently even if quota expires.
         # Stage is committed to Git, but not included in the public Pages artifact.
@@ -367,15 +369,30 @@ def collect_month(ym,key,with_rent,repair=False):
             result.update(staged=True,count=len(rows),coverage=coverage,
                           note='과거 자료 복구 중 — 기존 공개 데이터 유지')
             return result
-        # Full API coverage alone cannot justify a suspicious wholesale loss.
-        # Require a nonempty nationwide snapshot and compare legacy province counts.
-        from collections import Counter
-        before=Counter(r[0] for r in published['rows'])
-        after=Counter(r[0] for r in rows)
-        if not rows or any(n>=10 and after[k]<n*.8 for k,n in before.items()):
-            result.update(staged=True,unverified=True,count=len(rows),coverage=coverage,
-                          note='기존 시·도 거래량 대비 20% 초과 감소 — 원본 보존, 수동 확인 필요')
-            return result
+        # Full district coverage is not the same as validation or publication.
+        comparison=compare_provinces(published['rows'],parts,district)
+        report_path=ROOT/'recovery_validation'/f'{ym}.json'
+        if not rows or any(x['suspicious'] for x in comparison) or report_path.exists():
+            def verify(c,part):
+                # Only this isolated historical verification may bypass the
+                # district drop threshold. Never modify the public snapshot.
+                return collect_district(c,district[c],ym,key,part,False,True,allow_drop=True)
+            check=validate_legacy(published['rows'],parts,district,report_path,verify,lambda:can_call('trade'),stamp)
+            result['validation']=check
+            result['successfulRequests']+=check['verifiedNow']
+            obj=assemble();rows=obj['rows'];coverage=obj['coverage']
+            # Persist independently confirmed replacements even if still held.
+            obj['smartValidation']={**check,'comparison':[x for x in check['comparison'] if x['legacy'] or x['noCandidateRows']]}
+            atomic(checkpoint,obj)
+            if check['state']!='verified':
+                result.update(staged=True,unverified=True,count=len(rows),coverage=coverage,
+                              note='SMART VALIDATION: '+('50% 초과 감소 또는 0건 — 원본 보존, 수동 확인 필요' if check['reason']=='extreme-drop' else '의심 지역 독립 재검증 진행 — 기존 공개 자료 보존'))
+                return result
+            # Retain exact old public legacy data in the private Pages-excluded
+            # archive before publishing a verified candidate.
+            archive=ROOT/'recovery_archive'/f'{ym}.json'
+            if not archive.exists():atomic(archive,published)
+            print(f"{ym}: SMART VALIDATION 독립 검증 완료 / {check['verifiedDistricts']}개 지역",flush=True)
     journal.finalize(obj)
     atomic(path,obj)
     journal.clear()
@@ -479,7 +496,7 @@ def main():
                 if staged.exists():
                     st=json.loads(staged.read_text(encoding='utf-8'));validate_month(st,ym)
                     cov=coverage_for(districts_for(ym),old_parts(st),True)
-                    backlog.append({'month':ym,'trade':cov['failed'],'rent':cov['rentFailed'],'staged':True,'awaitingPublication':not (cov['failed'] or cov['rentFailed'])})
+                    backlog.append({'month':ym,'trade':cov['failed'],'rent':cov['rentFailed'],'staged':True,'awaitingPublication':not (cov['failed'] or cov['rentFailed']),'validation':st.get('smartValidation')})
                 else:backlog.append({'month':ym,'trade':n,'rent':n,'legacy':True})
                 continue
             cov=coverage_for(districts_for(ym),old_parts(obj),True)

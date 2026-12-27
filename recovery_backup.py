@@ -5,7 +5,7 @@ from recovery_journal import atomic
 from update_all import validate_month
 
 ROOT=Path(__file__).resolve().parent
-ALLOWED=re.compile(r'(?:data/\d{6}\.json|recovery_stage/\d{6}\.json|recovery_journal/\d{6}/(?:meta|\d{1,5})\.json|recovery_state/\d+-\d+\.json|collection_status\.json)')
+ALLOWED=re.compile(r'(?:data/\d{6}\.json|recovery_stage/\d{6}\.json|recovery_archive/\d{6}\.json|recovery_validation/\d{6}\.json|recovery_journal/\d{6}/(?:meta|\d{1,5})\.json|recovery_state/\d+-\d+\.json|collection_status\.json)')
 ID=re.compile(r'\d+-\d+')
 def git(*args,check=True):
     return subprocess.run(['git',*args],cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=check)
@@ -21,7 +21,7 @@ def checked_path(rel):
 def validate(rel,raw):
     if raw is None:return
     obj=json.loads(raw)
-    if rel.startswith(('data/','recovery_stage/')):
+    if rel.startswith(('data/','recovery_stage/','recovery_archive/')):
         validate_month(obj,int(Path(rel).stem))
     elif not isinstance(obj,dict):raise ValueError('체크포인트 JSON 형식 오류')
 def marker(identity):
