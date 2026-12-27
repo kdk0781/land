@@ -78,3 +78,14 @@ html[data-suite=signal] .metric,html[data-suite=lab] .kpi{padding:12px}.rd-audit
 @media(max-width:390px){.rd-suite-brand{gap:6px}.rd-suite-mark{width:32px;height:32px;font-size:19px}.rd-suite-name{font-size:17px}.rd-suite-actions{gap:4px}.rd-suite-actions button{padding:6px 7px}.rd-suite-actions .data-count{font-size:11px;padding:4px 6px}.rd-suite-nav a{font-size:10px;padding:7px 2px}}
 @media(prefers-reduced-motion:reduce){html[data-suite]{scroll-behavior:auto}}
 @media print{.rd-suite-header,.app-header{display:none!important}:root[data-suite],:root[data-suite][data-theme=dark]{--rd-bg:#fff;--rd-surface:#fff;--rd-raised:#f3f5f8;--rd-ink:#111827;--rd-muted:#475569;--rd-line:#d1d5db;--rd-accent:#285fc9;--rd-good:#08765c;--rd-warn:#946014;--rd-shadow:none;color-scheme:light}}
+
+/* v2.6 readable Korean data labels; preserve layouts and controls */
+html[data-suite] .rd-suite-nav a{font-weight:700}
+html[data-suite=signal] .metric span,html[data-suite=signal] .note,html[data-suite=signal] .section-head p,
+html[data-suite=lab] .muted,html[data-suite=lab] .section-head p{font-size:13px;line-height:1.6;color:var(--rd-muted)}
+html[data-suite=signal] th,html[data-suite=signal] td,html[data-suite=lab] th,html[data-suite=lab] td{line-height:1.5}
+.rd-audit-card p,.rd-audit-meta{font-size:13px;line-height:1.65;color:var(--rd-muted)}
+.rd-audit-card p{margin:3px 0;overflow-wrap:anywhere}
+html[data-suite=realdash] .status-line{line-height:1.55;font-size:13px}
+html[data-suite=realdash] .stat-label{font-size:12px}
+@media(max-width:760px){html[data-suite=signal] .note,html[data-suite=lab] .muted,.rd-audit-card p,.rd-audit-meta{font-size:12px}}
