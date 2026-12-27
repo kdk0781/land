@@ -10,6 +10,7 @@ on:
       - 'data/**'
       - manifest.json
       - 'tests/**'
+      - district_rules.py
       - fetch_data.py
       - update_all.py
       - districts.json
@@ -20,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: 'check-api=인증 / fast=이번달 매매 / collect=최근 수집 / backfill=기간 복구 / repair=누락 지역만 복구 / deploy=기존자료 배포'
+        description: 'check-api=인증 / fast=이번달 매매 / collect=최근 수집 / backfill=기간 복구 / repair=SMART RECOVERY (실패 지역만) / deploy=기존자료 배포'
         type: choice
         options: [check-api, fast, collect, backfill, repair, deploy]
         default: collect
@@ -107,6 +108,8 @@ jobs:
             echo "::notice::Optional Python test file not installed; source and monthly data validation still run."
           fi
           if [[ -f tests/test_signal.cjs ]]; then node tests/test_signal.cjs; fi
+          if [[ -f tests/test_suite.cjs ]]; then node tests/test_suite.cjs; fi
+          if [[ -f tests/test_lab.cjs ]]; then node tests/test_lab.cjs; fi
           if [[ -f tests/test_frontend.cjs ]]; then
             node tests/test_frontend.cjs
           else
@@ -132,6 +135,28 @@ jobs:
           if [[ -n "$FROM_MONTH" ]]; then args+=(--from-month "$FROM_MONTH"); fi
           if [[ -n "$TO_MONTH" ]]; then args+=(--to-month "$TO_MONTH"); fi
           python fetch_data.py "${args[@]}"
+      - name: SMART RECOVERY summary
+        if: always() && steps.collect.outcome != 'skipped'
+        run: |
+          python - <<'PYCODE' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          p = Path('collection_status.json')
+          if p.exists():
+              s = json.loads(p.read_text(encoding='utf-8'))
+              r = s.get('recovery', {})
+              print('## SMART RECOVERY')
+              print(f"- 실행 상태: {s.get('state', 'unknown')}")
+              print(f"- 복구 진행 중인 과거 월: {s.get('stagedMonths', 0)}")
+              print(f"- 잔여 매매 지역·월: {r.get('pendingTrade', '미확인')}")
+              print(f"- 잔여 전세 지역·월: {r.get('pendingRent', '미확인')}")
+              print(f"- API 요청 수: 매매 {s.get('calls', {}).get('trade', 0)} / 전세 {s.get('calls', {}).get('rent', 0)}")
+              if r.get('months'):
+                  print('| 계약월 | 매매 미해결 | 전세 미해결 |')
+                  print('|---|---:|---:|')
+                  for m in r['months']:
+                      print(f"| {m['month']} | {m.get('trade', '미확인')} | {m.get('rent', '미확인')} |")
+          PYCODE
       - name: Validate manifest and all snapshots
         run: python update_all.py
       - name: Commit verified data together
@@ -139,6 +164,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -- data manifest.json
+          if [[ -d recovery_stage ]] || git ls-files recovery_stage | grep -q .; then git add -A -- recovery_stage; fi
           if [[ -f collection_status.json ]]; then git add -- collection_status.json; fi
           if ! git diff --cached --quiet; then
             git commit -m "RealDash verified snapshots"
