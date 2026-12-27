@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict'),{summarize}=require('../js/suite.js');
+const good=(month,expected=256)=>({month,source:'molit',coverage:{expected,available:expected,fresh:expected,failed:0,rentAvailable:expected,rentFresh:expected,rentFailed:0,pendingTrade:[],pendingRent:[]}});
+const all={months:[good(202605,255),good(202606,255),...Array.from({length:6},(_,i)=>good(202607+i))]};
+let r=summarize(all,202605,202612);assert.equal(r.expected,2046);assert.equal(r.tradePct,100);assert.equal(r.rentPct,100);
+all.months[4].coverage.fresh=254;all.months[4].coverage.failed=2;all.months[4].coverage.pendingTrade=['47730','51760'];
+r=summarize(all,202605,202612);assert.equal(r.trade,2044);assert.equal(r.rent,2046);assert.equal(r.tradePct,2044/2046*100);
+all.months[4]=good(202609);delete all.months[5].coverage.rentFresh;
+r=summarize(all,202605,202612);assert.equal(r.rentPct,100);assert.deepEqual(r.legacyRent,[202610]);
+all.months[5].coverage.rentFailed=1;r=summarize(all,202605,202612);assert.equal(r.rent,2045);
+all.months[5].coverage.rentFailed=0;all.months[5].coverage.pendingRent=['46990'];r=summarize(all,202605,202612);assert.equal(r.rent,2045);
+const missing={months:all.months.filter(x=>x.month!==202612)};r=summarize(missing,202605,202612);assert.equal(r.tradePct,null);assert.equal(r.rentPct,null);assert.deepEqual(r.unknownMonth,[202612]);
+r=summarize(all,202605,202701);assert.deepEqual(r.unknownMonth,[202701]);assert.equal(r.months,9);
+assert.equal(summarize(all,202699,202612),null);
+console.log('Unified DATA GUARD coverage checks passed (16 assertions)');
