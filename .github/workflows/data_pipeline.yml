@@ -7,11 +7,14 @@ on:
       - 404.html
       - 'css/**'
       - 'js/**'
+      - 'ico/**'
       - 'data/**'
       - manifest.json
       - 'tests/**'
       - district_rules.py
       - fetch_data.py
+      - recovery_journal.py
+      - recovery_backup.py
       - update_all.py
       - districts.json
       - '.github/workflows/data_pipeline.yml'
@@ -38,6 +41,7 @@ concurrency:
   cancel-in-progress: false
 permissions:
   contents: write
+  actions: read
   pages: write
   id-token: write
 jobs:
@@ -86,21 +90,41 @@ jobs:
   build:
     if: github.event_name != 'workflow_dispatch' || inputs.operation != 'check-api' 
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 110
     outputs:
       collect_outcome: ${{ steps.collect.outcome }}
     steps:
       - uses: actions/checkout@v5
         with:
           ref: main
+          fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
+      - name: Restore unpublished recovery backups
+        id: restore
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/realdash-restore"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.expired == false and (.name | test("^realdash-recovery-[0-9]+-[0-9]+$")) and .workflow_run.head_branch == "main") | [.id,.name,.workflow_run.id] | @tsv' \
+            | sort -n > "$RUNNER_TEMP/realdash-artifacts.tsv"
+          while IFS=$'\t' read -r artifact name run; do
+            [[ -n "$artifact" ]] || continue
+            [[ "$run" != "$GITHUB_RUN_ID" || "$name" != "realdash-recovery-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" ]] || continue
+            identity=${name#realdash-recovery-}
+            [[ ! -f "recovery_state/$identity.json" ]] || continue
+            target="$RUNNER_TEMP/realdash-restore/$identity"
+            gh run download "$run" -n "$name" -D "$target"
+            python recovery_backup.py restore "$target"
+          done < "$RUNNER_TEMP/realdash-artifacts.tsv"
       - name: Rebuild missing monthly data from original CSV
         run: python update_all.py
       - name: Validate source and optional unit tests
         run: |
-          python -m py_compile fetch_data.py update_all.py
+          python -m py_compile fetch_data.py update_all.py recovery_journal.py recovery_backup.py
           node --check js/script.js
           if [[ -d tests ]]; then
             python -m unittest discover -s tests -v
@@ -117,6 +141,7 @@ jobs:
           fi
       - name: Collect latest snapshots (preserve independently successful months)
         id: collect
+        timeout-minutes: 55
         continue-on-error: true
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.operation == 'collect' || inputs.operation == 'fast' || inputs.operation == 'backfill' || inputs.operation == 'repair'))
         env:
@@ -135,6 +160,20 @@ jobs:
           if [[ -n "$FROM_MONTH" ]]; then args+=(--from-month "$FROM_MONTH"); fi
           if [[ -n "$TO_MONTH" ]]; then args+=(--to-month "$TO_MONTH"); fi
           python fetch_data.py "${args[@]}"
+      - name: Prepare recovery backup before any Git push
+        id: backup
+        if: always() && steps.restore.outcome == 'success'
+        run: |
+          python recovery_backup.py pack "$RUNNER_TEMP/realdash-backup" "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+      - name: Upload recovery safety backup
+        id: backup_upload
+        if: always() && steps.backup.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: realdash-recovery-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/realdash-backup/
+          retention-days: 30
+          if-no-files-found: error
       - name: SMART RECOVERY summary
         if: always() && steps.collect.outcome != 'skipped'
         run: |
@@ -147,6 +186,7 @@ jobs:
               r = s.get('recovery', {})
               print('## SMART RECOVERY')
               print(f"- 실행 상태: {s.get('state', 'unknown')}")
+              print(f"- 중단 체크포인트 월: {s.get('checkpointMonths', [])}")
               print(f"- 복구 진행 중인 과거 월: {s.get('stagedMonths', 0)}")
               print(f"- 잔여 매매 지역·월: {r.get('pendingTrade', '미확인')}")
               print(f"- 잔여 전세 지역·월: {r.get('pendingRent', '미확인')}")
@@ -159,17 +199,35 @@ jobs:
           PYCODE
       - name: Validate manifest and all snapshots
         run: python update_all.py
-      - name: Commit verified data together
+      - name: Commit verified data with safe retry
+        if: success() && steps.backup_upload.outcome == 'success'
         run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- data manifest.json
-          if [[ -d recovery_stage ]] || git ls-files recovery_stage | grep -q .; then git add -A -- recovery_stage; fi
-          if [[ -f collection_status.json ]]; then git add -- collection_status.json; fi
-          if ! git diff --cached --quiet; then
-            git commit -m "RealDash verified snapshots"
-            git push origin HEAD:main
-          fi
+          for attempt in 1 2 3 4 5; do
+            echo "안전한 커밋/푸시 시도 $attempt/5"
+            git fetch origin main
+            git reset --hard origin/main
+            # Reapply audited data delta to the latest HEAD, not stale UI files.
+            python recovery_backup.py restore "$RUNNER_TEMP/realdash-backup"
+            python update_all.py
+            git add -- data manifest.json
+            if [[ -d recovery_journal ]]; then find recovery_journal -type f -name '*.tmp' -delete; fi
+            for dir in recovery_stage recovery_journal recovery_state; do
+              if [[ -d "$dir" ]] || [[ -n "$(git ls-files "$dir")" ]]; then
+                git add -A -- "$dir"
+              fi
+            done
+            if [[ -f collection_status.json ]]; then git add -- collection_status.json; fi
+            if ! git diff --cached --quiet; then
+              git commit -m "RealDash verified snapshots (durable recovery)"
+            fi
+            if git push origin HEAD:main; then exit 0; fi
+            sleep "$((attempt * 5))"
+          done
+          echo "::error::커밋 충돌 또는 권한 오류 — Actions Artifacts에 데이터 백업 보존. 다음 실행에서 자동 복원합니다."
+          exit 1
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
       - name: Build static Pages artifact
@@ -177,6 +235,7 @@ jobs:
           mkdir -p _site
           cp index.html 404.html manifest.json _site/
           cp -r css js data _site/
+          if [[ -d ico ]]; then cp -r ico _site/; fi
           if [[ -f collection_status.json ]]; then cp collection_status.json _site/; fi
           touch _site/.nojekyll
           du -sh _site
