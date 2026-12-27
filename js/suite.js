@@ -83,6 +83,7 @@ function renderAudit(){
 }
 function init(){
  themeSync();activeNav();
+ for(const b of document.querySelectorAll("[data-rd-top]"))b.addEventListener("click",()=>window.scrollTo({top:0,behavior:"auto"}));
  if(typeof MutationObserver==='function'){
    new MutationObserver(themeSync).observe(root,{attributes:true,attributeFilter:['data-theme']});
    const kpis=document.getElementById('health-kpis');

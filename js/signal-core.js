@@ -20,6 +20,7 @@ function monthHealth(m,now=Date.now(),current=ym(todayKST(now))){
  if(!c||!Number.isInteger(c.expected)||c.expected<=0)warn('지역 수집 범위 미확인');
  else {if(!Number.isInteger(c.available)||c.available<c.expected)err('매매 지역 보유 부족');if(c.failed>0||!Number.isInteger(c.fresh)||c.fresh<c.expected)warn('최근 매매 수집 일부 실패/미확인');if(!Number.isInteger(c.rentAvailable)||c.rentAvailable<c.expected)warn('전세 데이터 보유 부족');if(c.rentFailed>0)warn('최근 전세 수집 일부 실패')}
  if(m.month===current){const t=Date.parse(m.fetchedAt);if(!Number.isFinite(t)||now-t>3*3600000||t>now+300000)warn('최신월 매매 수집시각 확인 필요')}
+ if(m.integrity?.state==='pending')warn('DATA INTEGRITY 원본 대조 대기');
  if(!m.count)err('거래 행 없음 (수집 성공 여부 확인)');
  return {state,reasons:reasons.length?reasons:['공개 메타데이터상 이상 없음']};
 }
@@ -27,7 +28,7 @@ function validateRows(obj,m){if(obj?.schema!==2||obj.month!==m.month||obj.source
  if(obj.districtSlices){let cursor=0;for(const [,v] of Object.entries(obj.districtSlices).sort(([a],[b])=>a.localeCompare(b))){if(v.start!==cursor||!Number.isInteger(v.count)||v.count<0)throw Error('지역별 경계 오류');cursor+=v.count}if(cursor!==obj.rows.length)throw Error('지역별 행 수 불일치')}
  return obj.rows;
 }
-function complete(m){const c=m?.coverage;return !!(m?.source==='molit'&&c?.expected>0&&c.available===c.expected&&c.fresh===c.expected&&c.failed===0)}
+function complete(m){const c=m?.coverage;return !!(m?.source==='molit'&&c?.expected>0&&c.available===c.expected&&c.fresh===c.expected&&c.failed===0&&(!m.integrity||m.integrity.tradeVerified===m.integrity.expected))}
 const k=r=>[r[0],r[1],r[2],r[12]||r[3]+'|'+r[13],r[4].toFixed(2)].join('|');
 function median(xs){if(!xs.length)return null;const a=[...xs].sort((a,b)=>a-b),i=Math.floor(a.length/2);return a.length%2?a[i]:(a[i-1]+a[i])/2}
 function analyse(rows,end,{sido='',gu='',apt='',watch=[],onlyWatch=false,canCompare=true,canHistory=true}={}){

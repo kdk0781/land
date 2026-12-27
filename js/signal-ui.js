@@ -11,17 +11,18 @@ function metric(parent,label,value,note='',cls=''){const x=el('div',null,'metric
 function setOptions(target,values,title){const v=target.value;target.replaceChildren(new Option(title,''),...values.map(s=>new Option(s,s)));if(values.includes(v))target.value=v}
 function cleanParam(s){return typeof s==='string'?s.slice(0,80):''}
 function syncGu(){const v=$('sido').value;const rows=[...loaded.values()].flatMap(a=>a.rows);setOptions($('gu'),[...new Set(rows.filter(r=>!v||r[0]===v).map(r=>r[1]))].sort(),'전체')}
+function isGuard(){return document.documentElement.dataset.view==='guard'}
 function health(){
  const now=Date.now(),current=S.ym(S.todayKST(now)),entries=new Map(manifest.months.map(m=>[m.month,m]));
  const range=S.months(manifest.months[0].month,Math.max(current,manifest.months.at(-1).month)),latest=entries.get(current),counts={ok:0,warn:0,error:0};
  $('health-table').replaceChildren();
- for(const m of [...range].reverse()){const o=entries.get(m),h=S.monthHealth(o,now,current),c=o?.coverage,ck=checks.get(m);if(ck?.state==='error'){h.state='error';h.reasons.push(ck.note)}counts[h.state]++;
- const tr=el('tr'),progress=o?.recoveryProgress;cell(tr,S.monthLabel(m));cell(tr,fmt(o?.count));cell(tr,c?(c.fresh??c.available)+'/'+c.expected:progress?'복구 '+progress.fresh+'/'+progress.expected:'전국 미확인');cell(tr,c?(c.rentFresh??c.rentAvailable)+'/'+c.expected:progress?'복구 '+progress.rentFresh+'/'+progress.expected:'전국 미확인');if(c){tr.children[2].title='보유 '+c.available+' / '+c.expected+(c.pendingTrade?.length?' · 복구 대상 '+c.pendingTrade.join(', '):'');tr.children[3].title='보유 '+c.rentAvailable+' / '+c.expected+(c.pendingRent?.length?' · 복구 대상 '+c.pendingRent.join(', '):'')}cell(tr,o?.source==='legacy'&&h.state!=='error'?(progress?(o.smartValidation?.state==='held'?'독립 검증 보류 · 기존 자료':progress.fresh===progress.expected&&progress.rentFresh===progress.expected?'검증/공개 대기':'복구 중 · 기존 자료'):'과거 전국 수집 대기'):({ok:'수집 완료',warn:'추가 확인',error:'오류'})[h.state],h.state==='ok'?'good':h.state);tr.lastChild.title=h.reasons.join(' · ')+(o?.smartValidation?' · 독립 검증 '+o.smartValidation.verifiedDistricts+'/'+o.smartValidation.requiredDistricts+' · '+o.smartValidation.reason:'');
+ for(const m of [...range].reverse()){const o=entries.get(m),h=S.monthHealth(o,now,current),c=o?.coverage,ck=checks.get(m);if(ck?.state==='error'){h.state='error';h.reasons.push(ck.note)}
+ const tr=el('tr'),progress=o?.recoveryProgress;if(o?.integrity?.state==='pending'&&h.state==='ok'){h.state='warn';h.reasons.push('API 응답·저장 건수 대조 필요')}counts[h.state]++;cell(tr,S.monthLabel(m));cell(tr,fmt(o?.count));cell(tr,c?(c.fresh??c.available)+'/'+c.expected:progress?'복구 '+progress.fresh+'/'+progress.expected:'전국 미확인');cell(tr,c?(c.rentFresh??c.rentAvailable)+'/'+c.expected:progress?'복구 '+progress.rentFresh+'/'+progress.expected:'전국 미확인');if(c){tr.children[2].title='보유 '+c.available+' / '+c.expected+(c.pendingTrade?.length?' · 복구 대상 '+c.pendingTrade.join(', '):'');tr.children[3].title='보유 '+c.rentAvailable+' / '+c.expected+(c.pendingRent?.length?' · 복구 대상 '+c.pendingRent.join(', '):'')}cell(tr,o?.source==='legacy'&&h.state!=='error'?(progress?(o.smartValidation?.state==='held'?'독립 검증 보류 · 기존 자료':progress.fresh===progress.expected&&progress.rentFresh===progress.expected?'검증/공개 대기':'복구 중 · 기존 자료'):'과거 전국 수집 대기'):({ok:'수집 완료',warn:'추가 확인',error:'오류'})[h.state],h.state==='ok'?'good':h.state);tr.lastChild.title=h.reasons.join(' · ')+(o?.smartValidation?' · 독립 검증 '+o.smartValidation.verifiedDistricts+'/'+o.smartValidation.requiredDistricts+' · '+o.smartValidation.reason:'');
  const td=el('td');const b=el('button',ck?ck.note:'검사');b.disabled=!o||busy;b.title=ck?.detail||h.reasons.join(' · ');b.addEventListener('click',()=>verifyOne(m));td.append(b);tr.append(td);$('health-table').append(tr)}
  const p=$('health-kpis');p.replaceChildren();metric(p,'전국 수집 완료 월',fmt(counts.ok),'지역별 수집 기록 기준','good');metric(p,'추가 확인 필요 월',fmt(counts.warn),'과거 자료 복구 또는 갱신 필요','warn');metric(p,'파일 오류·누락 월',fmt(counts.error),'전체 조회 기간','error');metric(p,'이번 달 매매 수집 지역',latest?.coverage?latest.coverage.fresh+'/'+latest.coverage.expected:'—',latest?.fetchedAt?'수집 '+new Date(latest.fetchedAt).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'수집시각 미확인');
  const a=manifest.collection,recovery=a?.recovery,extra=range.filter(m=>!entries.has(m)),sum=manifest.months.reduce((n,m)=>n+m.count,0);
  $('health-note').textContent=[a?'최근 수집: '+(a.state==='ok'?'성공':a.state==='failed'?'실패':'부분 성공/미확인'): '최근 수집 기록 없음',extra.length?'누락 계약월 '+extra.map(S.monthLabel).join(', '):'월 파일 목록 연속',sum!==manifest.total?'공개 목록 거래 건수 불일치':'전체 공개 거래 기록 '+fmt(sum)+'건', recovery?'자동 복구 남은 매매 '+fmt(recovery.pendingTrade)+' / 전세 '+fmt(recovery.pendingRent)+' 지역별 월 수집 건':null,recovery?.months?.some(m=>m.awaitingPublication)?'수집 완료 후 검증/공개 대기 '+recovery.months.filter(m=>m.awaitingPublication).length+'개월':null,'수집 완료 지역 기준입니다. 아직 신고되지 않은 개별 거래는 포함되지 않을 수 있습니다.'].filter(Boolean).join(' · ');
- renderValidation();
+ renderValidation();renderIntegrity();
  status(counts.error||sum!==manifest.total||a?.state==='failed'?'데이터 상태 확인 필요':counts.warn||a?.state&&a.state!=='ok'?'과거 자료 복구 또는 추가 확인 필요':'전체 자료 목록 확인 완료',counts.error||sum!==manifest.total?'error':counts.warn||a?.state&&a.state!=='ok'?'warn':'good');
 }
 function renderValidation(){
@@ -42,10 +43,32 @@ function renderValidation(){
    for(const x of v.comparison.filter(x=>x.legacy)){const row=el('tr');cell(row,x.province);cell(row,fmt(x.legacy));cell(row,fmt(x.candidate));cell(row,(x.delta>0?'+':'')+fmt(x.delta),x.suspicious?'warn':'');body.append(row)}
    table.append(head,body);sc.append(table);wrap.append(sc);
   }
-  if(v.zeroRegionWarnings?.length)wrap.append(el('p','API 거래 기록 0건 시·도: '+v.zeroRegionWarnings.join(', ')+' · 실제 거래 없음 여부는 별도 확인 필요','note'));
+  if(v.zeroRegionWarnings?.length)wrap.append(el('p','당시 SMART VALIDATION 0건 경고: '+v.zeroRegionWarnings.join(', ')+' · 현재 상태는 위 DATA INTEGRITY에서 확인','note'));
   detail.append(wrap);
  }
  panel.append(detail);
+}
+function renderIntegrity(){
+ const host=$('integrity-panel');host.replaceChildren();
+ const a=manifest.integrity;
+ host.append(el('h3','DATA INTEGRITY · API 원본 검증'));
+ if(!a?.expected){host.append(el('p','아직 v2.6.3 검증 기록이 없습니다. GitHub Actions에서 repair를 실행해 주세요.','note'));return}
+ const box=el('div',null,'metrics');const percent=n=>n===a.expected?'100%':(Math.floor(n/a.expected*10000)/100).toFixed(2)+'%';
+ metric(box,'매매 검증률',percent(a.tradeVerified),fmt(a.tradeVerified)+' / '+fmt(a.expected)+' 지역·월',a.tradeVerified===a.expected?'good':'warn');
+ metric(box,'전세 검증률',percent(a.rentVerified),fmt(a.rentVerified)+' / '+fmt(a.expected)+' 지역·월',a.rentVerified===a.expected?'good':'warn');
+ host.append(box,el('p','수집률과 별도로 API 응답 건수, 지역·계약월, 저장 건수·해시를 확인합니다. 시·도 전체 0건은 반복 응답이 같아도 확인 대기로 유지합니다. 광주·전남은 통합특별시 신설 코드로 조회하고 기간 비교를 위해 기존 지역명으로 구분합니다.','muted'));
+ host.append(el('p','확인된 전세 API 계약 '+fmt(a.jeonseContracts)+'건 · 지번 정보가 없어 매매 연결에서 제외된 계약 '+fmt(a.unmatchedAddress)+'건. 전세 자료는 개별 계약 목록이 아닌 단지·면적별 집계로 제공됩니다.','note'));
+ const dt=el('details');dt.open=a.state!=='verified';dt.append(el('summary','월별 검증 및 이상 지역'));
+ const scroll=el('div',null,'scroll'),table=el('table'),head=el('thead'),tr=el('tr');
+ for(const label of ['계약월','매매 검증','전세 검증','확인 필요 시·도 / 상태']){const th=el('th',label);th.scope='col';tr.append(th)}head.append(tr);const body=el('tbody');
+ for(const m of [...manifest.months].reverse()){
+  const i=m.integrity,st=m.integrityStaged;if(!i)continue;
+  const row=el('tr');cell(row,S.monthLabel(m.month));cell(row,fmt(i.tradeVerified)+' / '+fmt(i.expected));cell(row,fmt(i.rentVerified)+' / '+fmt(i.expected));
+  const anomalies=[...(i.zeroTradeProvinces||[]).map(x=>'매매 0건: '+x),...(i.zeroRentProvinces||[]).map(x=>'전세 0건: '+x)];
+  if(st){anomalies.push('비공개 복구 검증 '+st.tradeVerified+'/'+st.expected+' · '+st.rentVerified+'/'+st.expected);if(st.zeroTradeProvinces?.length)anomalies.push('복구 매매 0건: '+st.zeroTradeProvinces.join(', '));if(st.zeroRentProvinces?.length)anomalies.push('복구 전세 0건: '+st.zeroRentProvinces.join(', '))}
+  cell(row,anomalies.join(' · ')||(i.state==='verified'?'원본 대조 완료':'재수집·대조 대기'),i.state==='verified'?'good':'warn');body.append(row)
+ }
+ table.append(head,body);scroll.append(table);dt.append(scroll);host.append(dt);
 }
 async function request(url){const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(60000)});if(!r.ok)throw Error('HTTP '+r.status);return r}
 async function load(m,force=false){
@@ -57,11 +80,11 @@ async function load(m,force=false){
  }catch(e){loaded.delete(m);checks.set(m,{state:'error',note:'검사 실패',detail:e.message});throw e}
 }
 async function verifyOne(m){if(busy)return;lock(true);try{await load(m,true)}catch{}finally{lock(false);health()}}
-async function validateAll(){if(busy||!manifest)return;lock(true);try{for(const m of manifest.months){status('파일 검사 중 '+S.monthLabel(m.month));try{await load(m.month,true)}catch{}loaded.delete(m.month);health()}}finally{lock(false);health();await run()}}
+async function validateAll(){if(busy||!manifest)return;lock(true);try{for(const m of manifest.months){status('파일 검사 중 '+S.monthLabel(m.month));try{await load(m.month,true)}catch{}loaded.delete(m.month);health()}}finally{lock(false);health();if(!isGuard())await run()}}
 function dateInput(){return +$('end').value.replaceAll('-','')}
 function setFilters(params){if(!params)return;const end=cleanParam(params.get('end'));if(/^\d{4}-\d{2}-\d{2}$/.test(end)&&end<=$('end').max&&end>=$('end').min)$('end').value=end;$('apt').value=cleanParam(params.get('apt'));$('watch').checked=false;$('sido').dataset.pending=cleanParam(params.get('sido'));$('gu').dataset.pending=cleanParam(params.get('gu'))}
-async function init(first=false){if(busy)return;lock(true);result=null;renderRegions();loaded.clear();checks.clear();try{manifest=S.checkManifest(await(await request('../manifest.json?t='+Date.now())).json());const max=S.todayKST(),latest=manifest.latestDate||max,end=Math.min(S.shift(max,-35),latest);$('end').max=S.dateLabel(max);$('end').min=S.monthLabel(manifest.months[0].month)+'-01';if(first||!$('end').value)$('end').value=S.dateLabel(Math.max(end,+$('end').min.replaceAll('-','')));if(first)setFilters(new URLSearchParams(location.search));health()}catch(e){status('데이터 목록 로드 실패','error');$('health-note').textContent=e.message;manifest=null;$('market-kpis').replaceChildren();$('market-note').textContent='자료를 읽을 수 없습니다.'}finally{lock(false)}if(manifest)await run()}
-async function run(){if(busy||!manifest)return;const end=dateInput();if(!Number.isInteger(end)||!$('end').value||!$('end').checkValidity()){ $('filter-note').textContent='유효한 종료일을 선택하세요.';return}
+async function init(first=false){if(busy)return;lock(true);result=null;renderRegions();loaded.clear();checks.clear();try{manifest=S.checkManifest(await(await request('../manifest.json?t='+Date.now())).json());const max=S.todayKST(),latest=manifest.latestDate||max,end=Math.min(S.shift(max,-35),latest);$('end').max=S.dateLabel(max);$('end').min=S.monthLabel(manifest.months[0].month)+'-01';if(first||!$('end').value)$('end').value=S.dateLabel(Math.max(end,+$('end').min.replaceAll('-','')));if(first)setFilters(new URLSearchParams(location.search));health()}catch(e){status('데이터 목록 로드 실패','error');$('health-note').textContent=e.message;manifest=null;$('market-kpis').replaceChildren();$('market-note').textContent='자료를 읽을 수 없습니다.'}finally{lock(false)}if(manifest&&!isGuard())await run()}
+async function run(){if(busy||!manifest||isGuard())return;const end=dateInput();if(!Number.isInteger(end)||!$('end').value||!$('end').checkValidity()){ $('filter-note').textContent='유효한 종료일을 선택하세요.';return}
  lock(true);result=null;renderRegions();try{const start=S.shift(end,-6),prevStart=S.shift(end,-13),histStart=S.shift(start,-90),needed=S.months(S.ym(histStart),S.ym(end));
  for(const m of [...loaded.keys()])if(!needed.includes(m))loaded.delete(m);
  const missing=[];for(const m of needed){status('분석자료 확인 '+S.monthLabel(m));try{await load(m)}catch{missing.push(m)}}
@@ -121,8 +144,18 @@ async function copy(t,b){try{await navigator.clipboard.writeText(t);const prev=b
 function csv(){if(!result)return;const safe=v=>{let s=String(v??'');if(/^[=+\-@\t\r]/.test(s)&&typeof v!=='number')s="'"+s;return '"'+s.replaceAll('"','""')+'"'};const lines=[['지역','이번 기간','직전 기간','증감률(%)'],...result.regions.map(r=>[r.region,r.current,r.previous,r.change??''])];const b=new Blob(['\ufeff'+lines.map(r=>r.map(safe).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),u=URL.createObjectURL(b),a=el('a');a.href=u;a.download='LAND_SIGNAL_'+result.end+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 try{document.documentElement.dataset.theme=localStorage.getItem('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch{}
 $('theme').onclick=()=>{const t=document.documentElement.dataset.theme==='light'?'dark':'light';document.documentElement.dataset.theme=t;try{localStorage.setItem('theme',t)}catch{}};
-$('repair').onclick=()=>{if(!manifest)return;const current=S.ym(S.todayKST()),map=new Map(manifest.months.map(x=>[x.month,x]));let lines=['RealDash DATA GUARD 복구 안내','GitHub Actions → RealDash — Collect and Deploy → Run workflow','먼저 check-api로 인증 확인. 실제 복구 전 Actions 로그 및 기존 데이터 확인.','누락 지역만 복구: operation=repair, 기간 입력 없이 실행하면 2025년 4월부터 전체 미해결 지역 자동 탐색. 한 실행에서 최대 3차까지 실패 서비스만 재요청하고 남은 대상은 다음 실행에서 이어서 복구. 최신월 갱신은 fast 또는 collect.'];for(const m of S.months(manifest.months[0].month,current)){const x=map.get(m),h=S.monthHealth(x);if(h.state!=='ok'||checks.get(m)?.state==='error'){lines.push(S.monthLabel(m)+': '+h.reasons.join(', ')+(checks.get(m)?.state==='error'?' · '+(checks.get(m).detail||'파일 검사 실패'):'')+' → '+(x?.source==='legacy'?'과거 전국 복구: repair / from_month='+m+' / to_month='+m:m===current&&!x?'collect':'repair / from_month='+m+' / to_month='+m))}}lines.push('파일 검사 오류는 데이터 파일 및 manifest 일치 여부를 먼저 확인. 기존 데이터 삭제 금지.');copy(lines.join('\n'),$('repair'))};
-$('refresh').onclick=()=>init();$('run').onclick=run;$('sido').onchange=syncGu;$('check-all').onclick=validateAll;$('author').oninput=()=>{$('report-text').textContent=reportText();$('print-author').textContent=$('author').value.trim()?'작성: '+$('author').value.trim():''};$('copy').onclick=()=>result&&copy(reportText(),$('copy'));$('share').onclick=()=>{if(!result)return;if(result.options.onlyWatch){alert('관심 단지는 브라우저에만 저장됩니다. 다른 사람과 공유할 때는 단지명을 직접 입력해 주세요.');return}const u=new URL(location.href);u.search='';u.searchParams.set('end',S.dateLabel(result.end));for(const k of ['sido','gu','apt'])if(result.options[k])u.searchParams.set(k,result.options[k]);copy(u.href,$('share'))};$('print').onclick=()=>{if(result)window.print()};$('csv').onclick=csv;
+$('repair').onclick=()=>{if(!manifest)return;const current=S.ym(S.todayKST()),map=new Map(manifest.months.map(x=>[x.month,x]));let lines=['RealDash DATA GUARD 복구 안내','GitHub Actions → RealDash — Collect and Deploy → Run workflow','먼저 check-api로 인증 확인. 실제 복구 전 Actions 로그 및 기존 데이터 확인.','누락·원본 대조 대기 지역 복구: operation=repair, 기간 입력 없이 실행하면 2025년 4월부터 전체 미해결 지역 자동 탐색. 한 실행에서 최대 3차까지 실패 서비스만 재요청하고 남은 대상은 다음 실행에서 이어서 복구. 최신월 갱신은 fast 또는 collect.'];for(const m of S.months(manifest.months[0].month,current)){const x=map.get(m),h=S.monthHealth(x);if(h.state!=='ok'||checks.get(m)?.state==='error'){lines.push(S.monthLabel(m)+': '+h.reasons.join(', ')+(checks.get(m)?.state==='error'?' · '+(checks.get(m).detail||'파일 검사 실패'):'')+' → '+(x?.source==='legacy'?'과거 전국 복구: repair / from_month='+m+' / to_month='+m:m===current&&!x?'collect':'repair / from_month='+m+' / to_month='+m))}}lines.push('파일 검사 오류는 데이터 파일 및 manifest 일치 여부를 먼저 확인. 기존 데이터 삭제 금지.');copy(lines.join('\n'),$('repair'))};
+$('refresh').onclick=()=>init();$('run').onclick=run;$('sido').onchange=syncGu;$('check-all').onclick=validateAll;$('author').oninput=()=>{$('report-text').textContent=reportText();$('print-author').textContent=$('author').value.trim()?'작성: '+$('author').value.trim():''};$('copy').onclick=()=>result&&copy(reportText(),$('copy'));$('share').onclick=()=>{if(!result)return;if(result.options.onlyWatch){alert('관심 단지는 브라우저에만 저장됩니다. 다른 사람과 공유할 때는 단지명을 직접 입력해 주세요.');return}const u=new URL(location.href);u.search='';u.searchParams.set('end',S.dateLabel(result.end));for(const k of ['sido','gu','apt'])if(result.options[k])u.searchParams.set(k,result.options[k]);u.hash='';copy(u.href,$('share'))};$('print').onclick=()=>{if(result)window.print()};$('csv').onclick=csv;
 async function pollManifest(){if(busy||polling||document.hidden||!manifest)return;polling=true;try{const next=S.checkManifest(await(await request('../manifest.json?poll='+Date.now())).json());if(!busy&&JSON.stringify(next)!==JSON.stringify(manifest))await init();else if(!busy)health()}catch{if(!busy)status('갱신 확인 실패 · 기존 결과 유지','warn')}finally{polling=false}}
 setInterval(pollManifest,120000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollManifest()});
-init(true);
+function syncView(){
+ const guard=location.hash==='#data-guard';
+ document.documentElement.dataset.view=guard?'guard':'signal';
+ $('view-title').textContent=guard?'DATA GUARD':'LAND SIGNAL';
+ $('view-subtitle').textContent=guard?'전국 데이터 수집률 · API 원본 검증 · 자동 복구 현황':'공개된 아파트 실거래 자료 기반 · 계약일 비교';
+ document.title='RealDash | '+(guard?'DATA GUARD':'LAND SIGNAL');
+ if(guard&&manifest&&!busy)health();
+ if(!guard&&manifest&&!busy&&!result)run();
+}
+window.addEventListener('hashchange',syncView);
+syncView();init(true);
