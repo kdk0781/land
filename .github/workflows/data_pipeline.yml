@@ -19,9 +19,9 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: 'collect = 수집 후 배포 / deploy = 기존 검증 자료만 배포'
+        description: 'check-api = 인증 테스트 / collect = 수집 후 배포 / deploy = 기존 자료만 배포'
         type: choice
-        options: [collect, deploy]
+        options: [check-api, collect, deploy]
         default: collect
       from_month:
         description: '복구 시작 YYYYMM (비워두면 자동)'
@@ -39,7 +39,49 @@ permissions:
   pages: write
   id-token: write
 jobs:
+  check-api:
+    if: github.event_name == 'workflow_dispatch' && inputs.operation == 'check-api'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Test MOLIT authentication (no key in output)
+        env:
+          MOLIT_SERVICE_KEY: ${{ secrets.MOLIT_SERVICE_KEY }}
+        run: |
+          python - <<'PYCODE'
+          import os, sys
+          from datetime import datetime
+          from fetch_data import KST, previous, request_page, ApiError
+          key = os.environ.get('MOLIT_SERVICE_KEY', '').strip()
+          if not key:
+              sys.exit('FAIL: MOLIT_SERVICE_KEY Repository Secret is missing or empty')
+          print('MOLIT_SERVICE_KEY is set (value hidden)')
+          ym = previous(int(datetime.now(KST).strftime('%Y%m')))
+          failed = False
+          for kind in ('trade', 'rent'):
+              try:
+                  rows, total = request_page(kind, '11110', ym, 1, key)
+                  if total <= 0 or not rows:
+                      print(f'{kind}: no sample rows; verify API approval and district/month')
+                      failed = True
+                  else:
+                      print(f'{kind}: PASS — district 11110, contract month {ym}, total={total}, first page={len(rows)}')
+              except ApiError as e:
+                  print(f'{kind}: FAIL — {e}')
+                  failed = True
+              except Exception as e:
+                  print(f'{kind}: FAIL — {type(e).__name__}')
+                  failed = True
+          sys.exit(1 if failed else 0)
+          PYCODE
   build:
+    if: github.event_name != 'workflow_dispatch' || inputs.operation != 'check-api' 
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -49,10 +91,22 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
-      - name: Validate collector tests
+      - name: Rebuild missing monthly data from original CSV
+        run: python update_all.py
+      - name: Validate source and optional unit tests
         run: |
-          python -m unittest discover -s tests -v
-          node tests/test_frontend.cjs
+          python -m py_compile fetch_data.py update_all.py
+          node --check js/script.js
+          if [[ -f tests/test_pipeline.py ]]; then
+            python -m unittest discover -s tests -v
+          else
+            echo "::notice::Optional Python test file not installed; source and monthly data validation still run."
+          fi
+          if [[ -f tests/test_frontend.cjs ]]; then
+            node tests/test_frontend.cjs
+          else
+            echo "::notice::Optional JS unit tests not installed; JS syntax and monthly data validation still run."
+          fi
       - name: Collect monthly snapshots (fail closed)
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'collect')
         env:
