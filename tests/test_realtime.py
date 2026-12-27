@@ -23,7 +23,7 @@ class LiveTests(unittest.TestCase):
         self.assertIsInstance(b['firstSeen'][1],int)
     def test_partial_new_month_and_prior_district_preservation(self):
         districts={str(n):['서울','종로'] for n in range(200)}
-        def worker(code,area,ym,key,prior,with_rent):
+        def worker(code,area,ym,key,prior,with_rent,with_trade=True):
             if code=='199':raise f.ApiError('test outage')
             row=[*area,'동','단지',84.9,3,ym,1,50000,0,False,'','a','1',0]
             return dict(rows=[row],firstSeen=[None],tradeAt='2026-12-27T10:00:00+09:00',rentAt=None)
@@ -42,8 +42,8 @@ class LiveTests(unittest.TestCase):
     def test_recovery_newest_first_and_rotate(self):
         with tempfile.TemporaryDirectory() as td,patch.object(f,'DATA',Path(td)):
             self.assertEqual(f.choose_months(202612,None,None,'fast'),[202612])
-            self.assertEqual(f.choose_months(202612,None,None,'daily'),[202612,202611,202610])
-            self.assertEqual(f.choose_months(202612,None,None,'daily',202610),[202612,202611,202609])
+            self.assertEqual(f.choose_months(202612,None,None,'daily'),[202612,202611])
+            self.assertEqual(f.choose_months(202612,None,None,'repair',202610),[202611,202612,202605,202606,202607,202608,202609,202610])
             self.assertEqual(f.choose_months(202612,202605,202607,'manual'),[202607,202606,202605])
     def test_api_budget(self):
         with patch.dict(f.CALLS,trade=0),patch.dict(f.BUDGET,trade=1),patch.dict(f.BLOCKED,{},clear=True):
