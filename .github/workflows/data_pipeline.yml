@@ -15,13 +15,14 @@ on:
       - districts.json
       - '.github/workflows/data_pipeline.yml'
   schedule:
-    - cron: '17 18 * * *' # 매일 한국시간 03:17 (예약 실행 지연 가능)
+    - cron: '17 * * * *' # 매시간 매매
+    - cron: '43 18 * * *' # 매일 03:43 KST: 매매/전세/과거월 복구
   workflow_dispatch:
     inputs:
       operation:
-        description: 'check-api = 인증 테스트 / collect = 수집 후 배포 / deploy = 기존 자료만 배포'
+        description: 'check-api=인증 / fast=이번달 매매 / collect=최근 수집 / backfill=정밀수집·복구 / deploy=기존자료 배포'
         type: choice
-        options: [check-api, collect, deploy]
+        options: [check-api, fast, collect, backfill, deploy]
         default: collect
       from_month:
         description: '복구 시작 YYYYMM (비워두면 자동)'
@@ -57,7 +58,8 @@ jobs:
           python - <<'PYCODE'
           import os, sys
           from datetime import datetime
-          from fetch_data import KST, previous, request_page, ApiError
+          from fetch_data import KST, previous, request_page, ApiError, BUDGET
+          BUDGET.update(trade=5,rent=5)
           key = os.environ.get('MOLIT_SERVICE_KEY', '').strip()
           if not key:
               sys.exit('FAIL: MOLIT_SERVICE_KEY Repository Secret is missing or empty')
@@ -84,6 +86,8 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || inputs.operation != 'check-api' 
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    outputs:
+      collect_outcome: ${{ steps.collect.outcome }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -107,14 +111,21 @@ jobs:
           else
             echo "::notice::Optional JS unit tests not installed; JS syntax and monthly data validation still run."
           fi
-      - name: Collect monthly snapshots (fail closed)
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'collect')
+      - name: Collect latest snapshots (preserve independently successful months)
+        id: collect
+        continue-on-error: true
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.operation == 'collect' || inputs.operation == 'fast' || inputs.operation == 'backfill'))
         env:
           MOLIT_SERVICE_KEY: ${{ secrets.MOLIT_SERVICE_KEY }}
           FROM_MONTH: ${{ inputs.from_month }}
           TO_MONTH: ${{ inputs.to_month }}
+          SCHEDULE_EXPR: ${{ github.event.schedule }}
+          OPERATION: ${{ inputs.operation }}
         run: |
-          args=()
+          mode=manual
+          if [[ "$SCHEDULE_EXPR" == '17 * * * *' || "$OPERATION" == fast ]]; then mode=fast; fi
+          if [[ "$SCHEDULE_EXPR" == '43 18 * * *' || "$OPERATION" == backfill ]]; then mode=daily; fi
+          args=(--mode "$mode")
           if [[ -n "$FROM_MONTH" ]]; then args+=(--from-month "$FROM_MONTH"); fi
           if [[ -n "$TO_MONTH" ]]; then args+=(--to-month "$TO_MONTH"); fi
           python fetch_data.py "${args[@]}"
@@ -125,6 +136,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -- data manifest.json
+          if [[ -f collection_status.json ]]; then git add -- collection_status.json; fi
           if ! git diff --cached --quiet; then
             git commit -m "RealDash verified snapshots"
             git push origin HEAD:main
@@ -136,6 +148,7 @@ jobs:
           mkdir -p _site
           cp index.html 404.html manifest.json _site/
           cp -r css js data _site/
+          if [[ -f collection_status.json ]]; then cp collection_status.json _site/; fi
           touch _site/.nojekyll
           du -sh _site
       - uses: actions/upload-pages-artifact@v3
@@ -151,3 +164,11 @@ jobs:
       - name: Deploy verified artifact
         id: deployment
         uses: actions/deploy-pages@v4
+  collection-report:
+    needs: [build, deploy]
+    if: always() && needs.build.result == 'success' && needs.deploy.result == 'success' && needs.build.outputs.collect_outcome == 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::수집 일부 또는 전체 실패. 검증된 이전 및 신규 데이터는 게시했습니다. 수집 로그와 사이트의 수집 상태를 확인하세요."
+          exit 1
