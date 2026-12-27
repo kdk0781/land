@@ -1,5 +1,5 @@
 """MOLIT sale/rent collector with district-level recovery and independent monthly snapshots."""
-import argparse, concurrent.futures as cf, hashlib, json, os, sys, time
+import argparse, concurrent.futures as cf, hashlib, json, math, os, sys, time
 from collections import defaultdict, deque
 import threading
 from datetime import datetime, date, timedelta, timezone
@@ -99,143 +99,263 @@ def safe_error(exc):return str(exc) if isinstance(exc,ApiError) else type(exc)._
 def rent_key(row):return (row[2],row[3],row[13],round(row[4],2))
 def trade_key(row):return tuple(row[i] for i in (0,1,2,3,4,5,6,7,8,11,12,13))
 def old_parts(obj):
-    result={}
-    if not obj:return result
+    """Read v2.1 slices; infer old unresolved attempts conservatively once."""
+    if not obj:return {}
     rows=obj.get('rows',[]); first=obj.get('firstSeen') or [None]*len(rows)
+    parts={}
     for code,meta in obj.get('districtSlices',{}).items():
         a=meta['start'];b=a+meta['count']
-        result[code]={'rows':rows[a:b],'firstSeen':first[a:b],'tradeAt':meta.get('tradeAt'),'rentAt':meta.get('rentAt')}
-    return result
-def collect_district(code,area,ym,key,prior,with_rent):
-    # 매매와 전세 독립 처리: 전세 오류는 매매를 막지 않음.
-    t=get_all('trade',code,ym,key); rent_map=defaultdict(list);rent_error=None
-    oldrows=prior['rows'] if prior else []
-    if not with_rent or prior:
-        for r in oldrows:
-            if r[9]>0 and r[13]:rent_map[rent_key(r)]=[r[9],r[14]]
-    rent_at=prior.get('rentAt') if prior else None
+        parts[code]={**meta,'rows':rows[a:b],'firstSeen':first[a:b]}
+    if not parts or obj.get('repairVersion')==1:return parts
+    cov=obj.get('coverage') or {}
+    def mark_oldest(kind,n):
+        # Previously only aggregate failure counts were saved. Oldest timestamps
+        # identify stale candidates; ties are intentionally all retried.
+        field=kind+'At'; flag=kind+'Pending'
+        candidates=sorted((a for a in parts.values() if a.get(field)),key=lambda a:a[field])
+        if n>0 and candidates:
+            cutoff=candidates[min(n,len(candidates))-1][field]
+            for a in candidates:
+                if a[field]<=cutoff:a[flag]=True
+    # The last v2.1 run may still have precise error codes in its status.
+    exact=None
+    try:
+        st=json.loads((ROOT/'collection_status.json').read_text(encoding='utf-8'))
+        for r in st.get('results',[]):
+            if r.get('month')==obj.get('month') and r.get('saved') and r.get('coverage')==cov and st.get('attemptedAt','')<=obj.get('fetchedAt',''):
+                exact=r
+    except (OSError,ValueError,TypeError):pass
+    if exact:
+        for kind,errors in [('trade',exact.get('errors',{})),('rent',exact.get('rentErrors',{}))]:
+            for code in errors:
+                if code in parts:parts[code][kind+'Pending']=True
+        return parts
+    mark_oldest('trade',max(0,sum(bool(a.get('tradeAt')) for a in parts.values())-cov.get('fresh',len(parts))))
+    # rentFailed counts only attempts that failed; missing timestamps already
+    # create a repair target. Retry oldest dated candidates if failure identity
+    # cannot be known from v2.1 (may include an extra already-good region).
+    if not cov.get('tradeOnly'):
+        mark_oldest('rent',max(0,cov.get('rentFailed',0)-sum(bool(a.get('tradeAt')) and not a.get('rentAt') for a in parts.values())))
+        for a in parts.values():
+            try:
+                if cov.get('rentFailed',0) and a.get('tradeAt') and a.get('rentAt') and (datetime.fromisoformat(a['tradeAt'])-datetime.fromisoformat(a['rentAt'])).total_seconds()>300:
+                    a['rentPending']=True
+            except ValueError:pass
+    return parts
+
+def blank():
+    return {'rows':[],'firstSeen':[],'tradeAt':None,'rentAt':None}
+def valid_trade_rows(rows,ym):
+    if rows:
+        validate_month({'schema':2,'month':ym,'source':'legacy','rows':rows},ym)
+def rent_stats(raw,ym):
+    groups=defaultdict(list)
+    for r in raw:
+        y=value(r,'dealYear','년');m=value(r,'dealMonth','월')
+        if y and m and int(y)*100+int(m)!=ym:raise ApiError('전세 계약월 불일치')
+        if num(value(r,'monthlyRent','월세금액',default='0'))!=0:continue
+        dep=num(value(r,'deposit','보증금액'))
+        dong,apt,jibun,sq=identity(r)
+        if not dong or not apt or not math.isfinite(sq) or not math.isfinite(dep) or sq<=0 or dep<=0:raise ApiError('전세 필수값 오류')
+        # Unmatched addresses cannot be safely joined to a sale.
+        if jibun:groups[(dong,apt,jibun,sq)].append(dep)
+    return [[*k,round(sum(v)/len(v)),len(v)] for k,v in sorted(groups.items())]
+def rent_lookup(part):
+    if 'rentStats' in part:
+        return {tuple(r[:4]):r[4:] for r in part['rentStats']}
+    # Migration: retain v2.1 rent values for already matched sale rows.
+    return {rent_key(r):[r[9],r[14]] for r in part['rows'] if r[9]>0 and r[13]}
+def collect_district(code,area,ym,key,prior,with_rent,with_trade=True):
+    """Each service is independent. Never replace the other on request failure."""
+    a={**(prior or blank())}
+    a['rows']=[list(r) for r in a['rows']]
+    a['firstSeen']=list(a['firstSeen'])
+    a.pop('tradeError',None);a.pop('rentError',None)
+    if with_trade:
+        try:
+            t=get_all('trade',code,ym,key)
+            oldseen=defaultdict(deque)
+            for r,f in zip(a['rows'],a['firstSeen']):oldseen[trade_key(r)].append(f)
+            rent_map=rent_lookup(a)
+            rows=[];first=[]
+            for r in t:
+                dong,apt,jibun,sq=identity(r)
+                if not dong or not apt:raise ApiError('단지/법정동 누락')
+                y=int(value(r,'dealYear','년'));m=int(value(r,'dealMonth','월'));day=int(value(r,'dealDay','일'))
+                if y*100+m!=ym:raise ApiError('계약월 불일치')
+                cancel_day=value(r,'cdealDay','해제사유발생일')
+                cancelled=any(c.isdigit() for c in cancel_day) or value(r,'cdealType') in ('O','Y','1','해제')
+                dep,count=rent_map.get((dong,apt,jibun,sq),[0,0]) if jibun else [0,0]
+                row=[*area,dong,apt,sq,int(num(value(r,'floor','층',default='0'))),ym,day,
+                     round(num(value(r,'dealAmount','거래금액'))),dep,cancelled,value(r,'dealingGbn','거래유형'),value(r,'aptSeq'),jibun,count]
+                k=trade_key(row)
+                first.append(oldseen[k].popleft() if oldseen[k] else int(now_kst().strftime('%Y%m%d')) if prior and prior.get('tradeAt') else None)
+                rows.append(row)
+            valid_trade_rows(rows,ym)
+            if len(a['rows'])>=10 and len(rows)<len(a['rows'])*.8:raise ApiError('기존 지역 거래 건수 20% 초과 감소 — 기존 유지')
+            if a['rows'] and not rows:raise ApiError('기존 거래 존재, 신규 0건 — 기존 유지')
+            a.update(rows=rows,firstSeen=first,tradeAt=stamp(),tradePending=False)
+        except Exception as e:
+            a.update(tradePending=True,tradeError=safe_error(e))
     if with_rent:
         try:
-            rent=get_all('rent',code,ym,key);temp=defaultdict(list)
-            for r in rent:
-                if num(value(r,'monthlyRent','월세금액',default='0'))==0:
-                    dep=num(value(r,'deposit','보증금액'))
-                    if dep>0 and identity(r)[2]:temp[identity(r)].append(dep)
-            rent_map={k:[round(sum(v)/len(v)),len(v)] for k,v in temp.items()}
-            rent_at=stamp()
-        except Exception as e:rent_error=safe_error(e)
-    oldseen=defaultdict(deque)
-    if prior:
-        for r,f in zip(oldrows,prior['firstSeen']):
-            oldseen[trade_key(r)].append(f)
-    rows=[];first=[]
-    for r in t:
-        dong,apt,jibun,sq=identity(r)
-        if not dong or not apt:raise ApiError('단지/법정동 누락')
-        y=int(value(r,'dealYear','년'));m=int(value(r,'dealMonth','월'));day=int(value(r,'dealDay','일'))
-        if y*100+m!=ym:raise ApiError('계약월 불일치')
-        cancel_day=value(r,'cdealDay','해제사유발생일')
-        cancelled=any(c.isdigit() for c in cancel_day) or value(r,'cdealType') in ('O','Y','1','해제')
-        dep,count=rent_map.get((dong,apt,jibun,sq),[0,0]) if jibun else [0,0]
-        row=[*area,dong,apt,sq,int(num(value(r,'floor','층',default='0'))),ym,day,
-             round(num(value(r,'dealAmount','거래금액'))),dep,cancelled,value(r,'dealingGbn','거래유형'),value(r,'aptSeq'),jibun,count]
-        k=trade_key(row)
-        # 첫 로드는 기준선; 이후 새 레코드만 RealDash 최초 확인일 표시
-        first.append(oldseen[k].popleft() if oldseen[k] else int(now_kst().strftime('%Y%m%d')) if prior is not None else None)
-        rows.append(row)
-    if prior and len(oldrows)>=10 and len(rows)<len(oldrows)*.8:raise ApiError('기존 지역 거래 건수 20% 초과 감소 — 기존 유지')
-    return {'rows':rows,'firstSeen':first,'tradeAt':stamp(),'rentAt':rent_at,'rentError':rent_error}
-def collect_month(ym,key,with_rent):
+            stats=rent_stats(get_all('rent',code,ym,key),ym)
+            lookup={tuple(r[:4]):r[4:] for r in stats}
+            # An empty, valid API response means zero transactions, not failure.
+            # But protect a previously non-empty rent snapshot from a suspicious drop.
+            prev=rent_lookup(a)
+            if prev and not stats:raise ApiError('기존 전세 존재, 신규 0건 — 기존 유지')
+            if 'rentStats' in a:
+                prev_count=sum(r[5] for r in a['rentStats'])
+                if prev_count>=10 and sum(r[5] for r in stats)<prev_count*.8:
+                    raise ApiError('기존 전세 건수 20% 초과 감소 — 기존 유지')
+            for row in a['rows']:
+                row[9],row[14]=lookup.get(rent_key(row),[0,0]) if row[13] else [0,0]
+            a.update(rentStats=stats,rentAt=stamp(),rentPending=False)
+        except Exception as e:
+            a.update(rentPending=True,rentError=safe_error(e))
+    return a
+
+def pending_targets(district,parts):
+    return {c:(not parts.get(c,{}).get('tradeAt') or bool(parts.get(c,{}).get('tradePending')),
+               not parts.get(c,{}).get('rentAt') or bool(parts.get(c,{}).get('rentPending')))
+            for c in district}
+
+def collect_month(ym,key,with_rent,repair=False):
     district=districts_for(ym);path=DATA/f'{ym}.json'
     old=json.loads(path.read_text(encoding='utf-8')) if path.exists() else None
-    prior=old_parts(old);parts={};failures={};rent_fails={}
-    # 한 지역의 실패가 다른 지역의 성공 결과를 폐기하지 않도록 분리.
-    try: request_page('trade','11110',ym,1,key)
-    except Exception as e:return {'month':ym,'saved':False,'success':0,'expected':len(district),'errors':{'probe':safe_error(e)}}
+    if old:validate_month(old,ym)
+    prior=old_parts(old);parts=dict(prior);failures={};rent_fails={}
+    # A legacy snapshot has no safe district boundaries. Only replace it after
+    # all districts and both APIs succeed; otherwise keep it exactly as is.
+    if old and not prior and repair:
+        return {'month':ym,'saved':False,'skipped':True,'note':'지역 경계 없는 기존 자료 — 명시적 collect 필요'}
+    targets=pending_targets(district,prior) if repair else {c:(True,with_rent) for c in district}
+    targets={c:(t,r and with_rent) for c,(t,r) in targets.items() if t or (r and with_rent)}
+    result={'month':ym,'saved':False,'success':0,'expected':len(district),'errors':failures,'rentErrors':rent_fails,'targetTrade':sum(t for t,r in targets.values()),'targetRent':sum(r for t,r in targets.values())}
+    if not targets:
+        result.update(skipped=True,note='재수집 대상 없음');return result
+    print(f"{ym}: {'누락 복구' if repair else '정기 갱신'} 매매 {result['targetTrade']} / 전세 {result['targetRent']} 지역",flush=True)
+    successes=0
     with cf.ThreadPoolExecutor(max_workers=WORKERS) as ex:
-        pending={ex.submit(collect_district,c,a,ym,key,prior.get(c),with_rent):c for c,a in district.items()}
+        pending={ex.submit(collect_district,c,district[c],ym,key,prior.get(c),r,t):(c,t,r) for c,(t,r) in targets.items()}
         for i,f in enumerate(cf.as_completed(pending),1):
-            c=pending[f]
+            c,t,r=pending[f]
             try:
-                parts[c]=f.result()
-                if parts[c].get('rentError'):rent_fails[c]=parts[c]['rentError']
+                a=f.result()
             except Exception as e:
-                failures[c]=safe_error(e)
-                if c in prior:parts[c]=prior[c]
-                print(f'{ym} {c} 매매 실패: {failures[c]}',flush=True)
-            if i%50==0:print(f'{ym}: {i}/{len(district)} 지역',flush=True)
-    result={'month':ym,'saved':False,'success':len(district)-len(failures),'expected':len(district),'errors':failures,'rentErrors':rent_fails}
-    # 기존 v2/CSV에는 지역별 경계가 없어 부분 스냅샷과 안전하게 합칠 수 없음.
-    if not result['success'] or (old and not prior and (failures or (old.get('source')=='molit' and (not with_rent or rent_fails)))):
-        result['note']='이전 월 스냅샷 유지 (기존 자료 지역 경계 없음 또는 신규 성공 없음)'
-        return result
+                a={**prior.get(c,blank())}
+                if t:a.update(tradePending=True,tradeError=safe_error(e))
+                if r:a.update(rentPending=True,rentError=safe_error(e))
+            if t:
+                if a.get('tradeError'):failures[c]=a['tradeError']
+                else:successes+=1
+            if r:
+                if a.get('rentError'):rent_fails[c]=a['rentError']
+                else:successes+=1
+            parts[c]=a
+            if i%50==0:print(f'{ym}: {i}/{len(targets)} 지역',flush=True)
+    result['success']=result['targetTrade']-len(failures)
+    result['successfulRequests']=successes
+    # No safe way to overlay a partial snapshot onto rows without district codes.
+    if old and not prior and (failures or rent_fails or not with_rent):
+        result['note']='기존 지역 경계 없음 — 기존 월 보존';return result
+    if not old and not successes:
+        result['note']='신규 성공 없음';return result
     rows=[];first=[];slices={}
+    # Keep old slices even if boundaries were changed; don't silently delete data.
     for c,a in sorted(parts.items()):
-        slices[c]={'start':len(rows),'count':len(a['rows']),'tradeAt':a['tradeAt'],'rentAt':a['rentAt']}
+        meta={k:a[k] for k in ('tradeAt','rentAt','tradePending','rentPending','rentStats') if k in a}
+        slices[c]={'start':len(rows),'count':len(a['rows']),**meta}
         rows.extend(a['rows']);first.extend(a['firstSeen'])
     if not rows:
-        result['note']='전국 거래 0건 — 기존 월 유지';return result
+        result['note']='전국 매매 0건 — 기존 월 유지';return result
     if old and old.get('source')=='molit' and len(rows)<len(old['rows'])*.8:
         result['note']='월 전체 20% 초과 급감 — 기존 월 유지';return result
-    coverage={'expected':len(district),'available':len(parts),'fresh':result['success'],'failed':len(failures),
-              'rentAvailable':sum(bool(a['rentAt']) for a in parts.values()),'rentFailed':len(rent_fails),'tradeOnly':not with_rent}
-    obj={'schema':2,'month':ym,'source':'molit','fetchedAt':stamp(),'districtCount':len(district),'coverage':coverage,
+    unresolved=pending_targets(district,parts)
+    mt=[c for c,(t,r) in unresolved.items() if t];mr=[c for c,(t,r) in unresolved.items() if r]
+    coverage={'expected':len(district),'available':sum(bool(parts.get(c,{}).get('tradeAt')) for c in district),
+              'fresh':len(district)-len(mt),'failed':len(mt),
+              'rentAvailable':sum(bool(parts.get(c,{}).get('rentAt')) for c in district),
+              'rentFresh':len(district)-len(mr),'rentFailed':len(mr),'tradeOnly':not with_rent,
+              'pendingTrade':mt,'pendingRent':mr}
+    # fetchedAt is the sale collection freshness indicator, not rent repair time.
+    trade_success=result['success']>0
+    fetched=stamp() if trade_success else (old or {}).get('fetchedAt') or stamp()
+    obj={'schema':2,'month':ym,'source':'molit','fetchedAt':fetched,'repairVersion':1,'districtCount':len(district),'coverage':coverage,
          'districtSlices':slices,'firstSeen':first,'rows':rows}
     validate_month(obj,ym);write_json(path,obj)
-    print(f"{ym}: {len(rows):,}건 저장 · 지역 {coverage['fresh']}/{coverage['expected']} · 전세 실패 {len(rent_fails)}",flush=True)
     result.update(saved=True,count=len(rows),coverage=coverage)
+    print(f"{ym}: {len(rows):,}건 · 매매 {coverage['fresh']}/{len(district)} · 전세 {coverage['rentFresh']}/{len(district)} · 남은 매매 {len(mt)} / 전세 {len(mr)}",flush=True)
     return result
+
 def needs_recovery(ym):
     p=DATA/f'{ym}.json'
     if not p.exists():return True
     d=json.loads(p.read_text(encoding='utf-8'))
-    if d.get('source')!='molit':return True
-    c=d.get('coverage')
-    return bool(c and (c['available']<c['expected'] or c['failed'] or c.get('rentAvailable',0)<c['expected']))
+    if d.get('source')!='molit' or not d.get('districtSlices'):return False
+    return any(t or r for t,r in pending_targets(districts_for(ym),old_parts(d)).values())
+
 def choose_months(current,start,end,mode,cursor=None):
     if end and not start:raise ValueError('시작월 입력 필요')
     if start:
-        if mode=='fast' and (start!=current or (end and end!=current)):raise ValueError('fast는 이번 달 전용입니다. 과거 월은 backfill을 사용하세요.')
+        if mode=='fast' and (start!=current or (end and end!=current)):raise ValueError('fast는 이번 달 전용입니다.')
         end=end or start
         if start>end or end>current or start<200601 or start%100 not in range(1,13) or end%100 not in range(1,13):raise ValueError('YYYYMM 범위를 확인')
         out=list(months_between(start,end))
-        if len(out)>3:raise ValueError('한 번에 최대 3개월')
+        if len(out)>3 and mode not in ('repair','backfill'):raise ValueError('한 번에 최대 3개월')
         return sorted(out,reverse=True)
     if mode=='fast':return [current]
-    recent=[current,previous(current)]
-    if mode=='daily':
-        candidates=sorted((ym for ym in months_between(202604,previous(current)) if ym not in recent and needs_recovery(ym)),reverse=True)
-        remaining=[ym for ym in candidates if cursor and ym<cursor]
-        missing=(remaining or candidates or [None])[0]
-        if missing:recent.append(missing)
-        else:recent.append(previous(previous(current)))
-    return recent
+    if mode in ('repair','backfill'):
+        candidates=[ym for ym in months_between(202605,current) if needs_recovery(ym)]
+        # Rotate oldest unfinished month across runs, including after quota limits.
+        return [ym for ym in candidates if cursor and ym>cursor]+[ym for ym in candidates if not cursor or ym<=cursor]
+    return [current,previous(current)]
+
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--from-month',type=int);p.add_argument('--to-month',type=int);p.add_argument('--mode',choices=('fast','daily','manual'),default='manual')
+    p=argparse.ArgumentParser();p.add_argument('--from-month',type=int);p.add_argument('--to-month',type=int);p.add_argument('--mode',choices=('fast','daily','manual','repair','backfill'),default='manual')
     a=p.parse_args();key=os.getenv('MOLIT_SERVICE_KEY','').strip();status={'attemptedAt':stamp(),'mode':a.mode,'results':[]}
     try: status['recoveryCursor']=json.loads((ROOT/'collection_status.json').read_text(encoding='utf-8')).get('recoveryCursor')
     except (OSError,ValueError):status['recoveryCursor']=None
-    # 1시간 fast 최대 350호출, 일일 정밀수집 최대 1000호출/서비스. 수동 실행 추가 호출은 별도.
     BUDGET.update(trade=350 if a.mode=='fast' else 1000,rent=0 if a.mode=='fast' else 1300)
     if not key:
         status.update(state='failed',message='MOLIT_SERVICE_KEY 미설정',calls=CALLS)
         write_json(ROOT/'collection_status.json',status);return 1
     migrate_legacy();current=int(now_kst().strftime('%Y%m'))
     selected=choose_months(current,a.from_month,a.to_month,a.mode,status['recoveryCursor'])
-    if a.mode=='daily' and not a.from_month and len(selected)>2:status['recoveryCursor']=selected[2]
-    print('수집 대상:',selected,flush=True)
-    for ym in selected:
-        try:res=collect_month(ym,key,a.mode!='fast')
+    plan=[(ym,a.mode in ('repair','backfill')) for ym in selected]
+    if a.mode=='daily' and not a.from_month:
+        plan += [(ym,True) for ym in choose_months(current,None,None,'repair',status['recoveryCursor']) if ym not in selected]
+    print('수집 대상:',plan,flush=True)
+    for ym,repair in plan:
+        if repair:
+            # Explicit backfill of a legacy snapshot may replace it only after full success.
+            path=DATA/f'{ym}.json'
+            if a.mode=='backfill' and a.from_month and path.exists():
+                obj=json.loads(path.read_text(encoding='utf-8'))
+                if not obj.get('districtSlices'):repair=False
+        if all(k in BLOCKED or CALLS[k]>=BUDGET[k] for k in ('trade','rent')):
+            status['message']='호출 한도/인증 제한 — 다음 정기 실행에서 이어서 복구';break
+        try:res=collect_month(ym,key,a.mode!='fast',repair=repair)
         except Exception as e:res={'month':ym,'saved':False,'errors':{'month':safe_error(e)}}
         status['results'].append(res)
-        print(f"{ym}: {'저장' if res['saved'] else '기존 보존'}",flush=True)
-    saved=sum(r['saved'] for r in status['results'])
-    warning=any(not r['saved'] or r.get('errors') or r.get('rentErrors') for r in status['results'])
-    status.update(state='failed' if not saved else 'partial' if warning else 'ok',calls=CALLS,savedMonths=saved)
-    write_json(ROOT/'collection_status.json',status)
-    build_manifest()
-    # 실패/부분 성공을 로그에 명시하되 성공한 월은 workflow에서 커밋/배포합니다.
-    return 1 if not saved else 2 if warning else 0
+        if repair and not (a.mode=='daily' and ym in selected):status['recoveryCursor']=ym
+        # Daily refresh deliberately checks recent months for new reports and
+        # cancellations; a second pass targets only remaining failures.
+        if a.mode=='daily' and not a.from_month and not repair and res.get('saved'):
+            cov=res.get('coverage',{})
+            if (cov.get('failed',0) and 'trade' not in BLOCKED and CALLS['trade']<BUDGET['trade']) or (cov.get('rentFailed',0) and 'rent' not in BLOCKED and CALLS['rent']<BUDGET['rent']):
+                plan.append((ym,True))
+    saved=len({r['month'] for r in status['results'] if r['saved']})
+    final_by_month={r['month']:r for r in status['results']}
+    warning=bool(status.get('message')) or any(
+        (not r['saved'] and not r.get('skipped')) or r.get('errors') or r.get('rentErrors')
+        or (a.mode!='fast' and r.get('coverage',{}).get('rentFailed',0)) or r.get('coverage',{}).get('failed',0)
+        for r in final_by_month.values())
+    successful=sum(r.get('successfulRequests',0) for r in status['results'])
+    status.update(state='partial' if warning and successful else 'failed' if warning else 'ok',calls=CALLS,savedMonths=saved)
+    write_json(ROOT/'collection_status.json',status);build_manifest()
+    return 2 if warning and successful else 1 if warning else 0
 if __name__=='__main__':
     try:sys.exit(main())
     except (ApiError,ValueError) as e:sys.exit(str(e))

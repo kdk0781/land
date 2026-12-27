@@ -34,6 +34,32 @@ def validate_month(obj,ym):
             if m['start']!=cursor or m['count']<0:raise ValueError(f'{ym}: 지역 경계 불일치')
             cursor+=m['count']
         if cursor!=len(rows):raise ValueError(f'{ym}: 지역별 건수 불일치')
+    if obj.get('repairVersion')==1:
+        c=obj.get('coverage',{});expected=obj.get('districtCount')
+        if c.get('expected')!=expected or not isinstance(expected,int) or expected<=0:
+            raise ValueError(f'{ym}: 복구 대상 지역 수 불일치')
+        slices=obj.get('districtSlices',{})
+        for kind,avail,fresh,failed,pending in [('trade','available','fresh','failed','pendingTrade'),('rent','rentAvailable','rentFresh','rentFailed','pendingRent')]:
+            ids=c.get(pending)
+            if not isinstance(ids,list) or len(ids)!=len(set(ids)) or any(not isinstance(x,str) for x in ids):
+                raise ValueError(f'{ym}: 복구 대상 코드 오류')
+            if not all(isinstance(c.get(k),int) and 0<=c[k]<=expected for k in (avail,fresh,failed)):
+                raise ValueError(f'{ym}: 복구 범위 오류')
+            if c[failed]!=len(ids) or c[fresh]+c[failed]!=expected or c[fresh]>c[avail]:
+                raise ValueError(f'{ym}: 복구 집계 불일치')
+            for code in ids:
+                a=slices.get(code,{})
+                if a.get(kind+'At') and not a.get(kind+'Pending'):
+                    raise ValueError(f'{ym}: 미해결 플래그 불일치')
+        for meta in slices.values():
+            if not isinstance(meta.get('rentStats',[]),list):raise ValueError(f'{ym}: 전세 집계 형식')
+            keys=set()
+            for r in meta.get('rentStats',[]):
+                if not isinstance(r,list) or len(r)!=6 or not all(isinstance(x,str) and x for x in r[:3]) or not all(isinstance(x,(int,float)) and math.isfinite(x) and x>0 for x in r[3:]) or not isinstance(r[5],int):
+                    raise ValueError(f'{ym}: 전세 집계 값 오류')
+                k=tuple(r[:4])
+                if k in keys:raise ValueError(f'{ym}: 전세 집계 중복')
+                keys.add(k)
     return rows
 def migrate_legacy():
     path=ROOT/'apt_trade_data.csv'
