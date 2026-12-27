@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#0d1117">
     <title>RealDash — 아파트 실거래 분석</title>
     <link rel="stylesheet" href="css/style.css?v=2.0">
-    <script src="js/script.js?v=2.0" defer></script>
+    <script src="js/script.js?v=2.1" defer></script>
 	<script>
         let savedTheme; try { savedTheme = localStorage.getItem('theme'); } catch {}
         if (savedTheme === 'dark' || (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
@@ -15,6 +15,7 @@
             document.documentElement.setAttribute('data-theme', 'light');
         }
     </script>
+<style>@media(min-width:1000px){.insight-panel{grid-template-columns:repeat(5,minmax(0,1fr))}}#live-status{padding-top:0;padding-bottom:.35rem}</style>
 </head>
 <body>
 
@@ -37,12 +38,13 @@
 			<div class="header-right">
                 <div class="data-count"><span id="total-count">0</span> 건</div>
                 <button id="theme-toggle" class="refresh-btn" title="테마 변경">🌙</button>
-                <button class="refresh-btn" id="manual-calc" title="직접 계산기">계산</button><button class="refresh-btn" onclick="location.reload()" title="새로고침">↻</button>
+                <button class="refresh-btn" id="manual-calc" title="직접 계산기">계산</button><button class="refresh-btn" id="refresh-data" title="최신 데이터 확인">↻</button>
             </div>
         </div>
-        <div class="status-line" id="data-status" role="status">데이터 상태 확인 중</div>
+        <div class="status-line" id="data-status" role="status">데이터 상태 확인 중</div><div id="live-status" class="status-line" aria-live="polite">최신 공개자료 확인 중</div>
         <div class="tab-bar" aria-label="분석 메뉴">
             <button class="tab-btn active" data-mode="latest"><span>⚡</span> 최신 거래</button>
+            <button class="tab-btn" data-mode="new_seen"><span>◷</span> 새로 확인</button>
             <button class="tab-btn" data-mode="volume"><span>🔥</span> 거래량</button>
             <button class="tab-btn" data-mode="top_price"><span>👑</span> 최고가</button>
             <button class="tab-btn" data-mode="gap_invest"><span>🎯</span> 갭투자</button>

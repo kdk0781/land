@@ -25,6 +25,15 @@ def validate_month(obj,ym):
         date(ym//100,ym%100,int(r[7]))
     if obj['source']=='molit' and (not obj.get('fetchedAt') or obj.get('districtCount',0)<200):
         raise ValueError(f'{ym}: 수집 메타데이터 누락')
+    first=obj.get('firstSeen')
+    if first is not None and (len(first)!=len(rows) or any(x is not None and (not isinstance(x,int) or x<20000101 or x>20991231) for x in first)):
+        raise ValueError(f'{ym}: 최초확인일 불일치')
+    if 'districtSlices' in obj:
+        cursor=0
+        for code,m in sorted(obj['districtSlices'].items()):
+            if m['start']!=cursor or m['count']<0:raise ValueError(f'{ym}: 지역 경계 불일치')
+            cursor+=m['count']
+        if cursor!=len(rows):raise ValueError(f'{ym}: 지역별 건수 불일치')
     return rows
 def migrate_legacy():
     path=ROOT/'apt_trade_data.csv'
@@ -47,9 +56,12 @@ def build_manifest():
         months.append({'month':ym,'file':f'data/{p.name}','hash':hashlib.sha256(raw).hexdigest()[:16],
             'source':obj['source'],'fetchedAt':obj.get('fetchedAt'),'count':len(rows),
             'activeCount':sum(r[10] is not True for r in rows),'latestDate':max(r[6]*100+r[7] for r in rows),
-            'regions':sorted(set(r[0] for r in rows))})
+            'regions':sorted(set(r[0] for r in rows)),'coverage':obj.get('coverage'),'lastSeenDate':max((d for d in obj.get('firstSeen',[]) if d),default=None)})
     if not months: raise ValueError('월별 데이터 없음')
     manifest={'schema':2,'fields':FIELDS,'months':months,'lastApiUpdate':max((m['fetchedAt'] for m in months if m['fetchedAt']),default=None),'latestDate':max(m['latestDate'] for m in months),'total':sum(m['count'] for m in months)}
+    status=ROOT/'collection_status.json'
+    if status.exists():
+        st=json.loads(status.read_text(encoding='utf-8'));manifest['collection']={k:st.get(k) for k in ('attemptedAt','mode','state','savedMonths','message')}
     write_json(ROOT/'manifest.json',manifest);print(f"검증 완료: {len(months)}개월 / {manifest['total']:,}건")
     return manifest
 if __name__=='__main__':
