@@ -13,15 +13,22 @@ KST=timezone(timedelta(hours=9))
 ENDPOINTS={'trade':'https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev',
            'rent':'https://apis.data.go.kr/1613000/RTMSDataSvcAptRent/getRTMSDataSvcAptRent'}
 WORKERS=5; PAGE_SIZE=1000
-BUDGET={'trade':350,'rent':0}
+RECOVERY_ROUNDS=3
+RECOVERY_START=202504
+BUDGET={'trade':1000,'rent':1300}
+DEADLINE=float('inf')
 CALLS={'trade':0,'rent':0}
 BLOCKED={}
 LOCK=threading.Lock()
 def reserve(kind):
     with LOCK:
+        if time.monotonic()>=DEADLINE:raise ApiError('실행 시간 한도 도달')
         if kind in BLOCKED: raise ApiError(BLOCKED[kind])
         if CALLS[kind]>=BUDGET[kind]:raise ApiError('이번 실행 호출량 한도 도달')
         CALLS[kind]+=1
+def can_call(kind):
+    with LOCK:
+        return time.monotonic()<DEADLINE and kind not in BLOCKED and CALLS[kind]<BUDGET[kind]
 def block(kind,msg):
     with LOCK: BLOCKED[kind]=msg
 class ApiError(Exception): pass
@@ -34,14 +41,8 @@ def months_between(start,end):
 def previous(ym):
     y,m=divmod(ym,100); return (y-1)*100+12 if m==1 else y*100+m-1
 def districts_for(ym):
-    d=json.loads((ROOT/'districts.json').read_text(encoding='utf-8'))
-    if ym>=202602:
-        d.pop('41590',None)
-        for code in ('41591','41593','41595','41597'): d[code]=['경기도','화성시']
-    if ym>=202607:
-        for code in ('28110','28140','28260'): d.pop(code,None)
-        for code,name in {'28125':'제물포구','28155':'영종구','28275':'서해구','28290':'검단구'}.items(): d[code]=['인천광역시',name]
-    return d
+    from district_rules import districts_for as district_rules
+    return district_rules(ym,ROOT)
 def parse_page(raw):
     try:
         root=ET.fromstring(raw)
@@ -49,7 +50,11 @@ def parse_page(raw):
     except ET.ParseError: raise ApiError('XML 파싱 실패') from None
     code=(root.findtext('.//resultCode') or root.findtext('.//returnReasonCode') or '').strip()
     if code not in ('00','000','0000','0'):
-        if code in ('03','003'): return [],0
+        if code in ('03','003'):
+            # No-data response must not contain contradictory payload.
+            if root.findall('.//item') or (root.findtext('.//totalCount') or '0').strip()!='0':
+                raise ApiError('0건 응답과 실제 데이터 불일치')
+            return [],0
         raise ApiError('API resultCode='+ (code if code.isdigit() else 'unknown'))
     total=root.findtext('.//totalCount')
     if total is None or not total.strip().isdigit(): raise ApiError('totalCount 누락')
@@ -69,7 +74,7 @@ def request_page(kind,code,ym,page,key):
             if e.code==400:raise ApiError(msg) from None
         except ApiError as e:
             msg=str(e)
-            if msg in ('이번 실행 호출량 한도 도달',) or kind in BLOCKED:raise ApiError(msg) from None
+            if msg in ('이번 실행 호출량 한도 도달','실행 시간 한도 도달') or kind in BLOCKED:raise ApiError(msg) from None
             if any(msg.endswith('='+c) for c in ('20','22','30','31','32','12')):
                 block(kind,msg);raise ApiError(msg) from None
         except (URLError,TimeoutError,OSError): msg='네트워크 또는 타임아웃'
@@ -106,7 +111,7 @@ def old_parts(obj):
     for code,meta in obj.get('districtSlices',{}).items():
         a=meta['start'];b=a+meta['count']
         parts[code]={**meta,'rows':rows[a:b],'firstSeen':first[a:b]}
-    if not parts or obj.get('repairVersion')==1:return parts
+    if not parts or obj.get('repairVersion') in (1,2):return parts
     cov=obj.get('coverage') or {}
     def mark_oldest(kind,n):
         # Previously only aggregate failure counts were saved. Oldest timestamps
@@ -129,18 +134,38 @@ def old_parts(obj):
         for kind,errors in [('trade',exact.get('errors',{})),('rent',exact.get('rentErrors',{}))]:
             for code in errors:
                 if code in parts:parts[code][kind+'Pending']=True
-        return parts
-    mark_oldest('trade',max(0,sum(bool(a.get('tradeAt')) for a in parts.values())-cov.get('fresh',len(parts))))
+        # Fast runs have no rent error map. Keep inferring old rent gaps.
+        if not cov.get('tradeOnly'):
+            # v2.1 requested rent only AFTER a successful trade call.
+            # Failed trade therefore also left that region's rent unrefreshed.
+            for a in parts.values():
+                if a.get('tradePending'):a['rentPending']=True
+            return parts
+    if not exact:mark_oldest('trade',max(0,sum(bool(a.get('tradeAt')) for a in parts.values())-cov.get('fresh',len(parts))))
     # rentFailed counts only attempts that failed; missing timestamps already
     # create a repair target. Retry oldest dated candidates if failure identity
     # cannot be known from v2.1 (may include an extra already-good region).
     if not cov.get('tradeOnly'):
+        for a in parts.values():
+            if a.get('tradePending'):a['rentPending']=True
         mark_oldest('rent',max(0,cov.get('rentFailed',0)-sum(bool(a.get('tradeAt')) and not a.get('rentAt') for a in parts.values())))
         for a in parts.values():
             try:
                 if cov.get('rentFailed',0) and a.get('tradeAt') and a.get('rentAt') and (datetime.fromisoformat(a['tradeAt'])-datetime.fromisoformat(a['rentAt'])).total_seconds()>300:
                     a['rentPending']=True
             except ValueError:pass
+    if cov.get('tradeOnly'):
+        # v2.1 fast overwrote aggregate rentFailed=0. An older rent
+        # timestamp relative to the latest rent batch may still be stale.
+        dated=[]
+        for a in parts.values():
+            try:
+                if a.get('rentAt'):dated.append((datetime.fromisoformat(a['rentAt']),a))
+            except (TypeError,ValueError):pass
+        if dated:
+            newest=max(t for t,a in dated)
+            for t,a in dated:
+                if (newest-t).total_seconds()>30*60:a['rentPending']=True
     return parts
 
 def blank():
@@ -170,8 +195,9 @@ def collect_district(code,area,ym,key,prior,with_rent,with_trade=True):
     a={**(prior or blank())}
     a['rows']=[list(r) for r in a['rows']]
     a['firstSeen']=list(a['firstSeen'])
-    a.pop('tradeError',None);a.pop('rentError',None)
     if with_trade:
+        a.pop('tradeError',None)
+        a['tradeAttemptAt']=stamp()
         try:
             t=get_all('trade',code,ym,key)
             oldseen=defaultdict(deque)
@@ -198,6 +224,8 @@ def collect_district(code,area,ym,key,prior,with_rent,with_trade=True):
         except Exception as e:
             a.update(tradePending=True,tradeError=safe_error(e))
     if with_rent:
+        a.pop('rentError',None)
+        a['rentAttemptAt']=stamp()
         try:
             stats=rent_stats(get_all('rent',code,ym,key),ym)
             lookup={tuple(r[:4]):r[4:] for r in stats}
@@ -221,20 +249,49 @@ def pending_targets(district,parts):
                not parts.get(c,{}).get('rentAt') or bool(parts.get(c,{}).get('rentPending')))
             for c in district}
 
+def coverage_for(district,parts,with_rent):
+    unresolved=pending_targets(district,parts)
+    mt=[c for c,(t,r) in unresolved.items() if t]
+    mr=[c for c,(t,r) in unresolved.items() if r]
+    return {'expected':len(district),'available':sum(bool(parts.get(c,{}).get('tradeAt')) for c in district),
+              'fresh':len(district)-len(mt),'failed':len(mt),
+              'rentAvailable':sum(bool(parts.get(c,{}).get('rentAt')) for c in district),
+              'rentFresh':len(district)-len(mr),'rentFailed':len(mr),'tradeOnly':not with_rent,
+              'pendingTrade':mt,'pendingRent':mr}
+
+def stage_path(ym):
+    return ROOT/'recovery_stage'/f'{ym}.json'
+
 def collect_month(ym,key,with_rent,repair=False):
     district=districts_for(ym);path=DATA/f'{ym}.json'
-    old=json.loads(path.read_text(encoding='utf-8')) if path.exists() else None
-    if old:validate_month(old,ym)
+    published=json.loads(path.read_text(encoding='utf-8')) if path.exists() else None
+    if published:validate_month(published,ym)
+    # Old CSV-derived months have no reliable district boundaries. Collect
+    # into a separate durable checkpoint; never replace public data midway.
+    staging=bool(published and not published.get('districtSlices'))
+    checkpoint=stage_path(ym)
+    old=published
+    if staging:
+        if not with_rent:
+            return {'month':ym,'saved':False,'skipped':True,'unverified':True,'note':'과거 자료는 매매·전세 함께 복구해야 합니다'}
+        old=json.loads(checkpoint.read_text(encoding='utf-8')) if checkpoint.exists() else None
+        if old:validate_month(old,ym)
+        repair=True
     prior=old_parts(old);parts=dict(prior);failures={};rent_fails={}
-    # A legacy snapshot has no safe district boundaries. Only replace it after
-    # all districts and both APIs succeed; otherwise keep it exactly as is.
-    if old and not prior and repair:
-        return {'month':ym,'saved':False,'skipped':True,'note':'지역 경계 없는 기존 자료 — 명시적 collect 필요'}
     targets=pending_targets(district,prior) if repair else {c:(True,with_rent) for c in district}
     targets={c:(t,r and with_rent) for c,(t,r) in targets.items() if t or (r and with_rent)}
+    # In a repair pass, never submit a service whose budget/auth is blocked.
+    # A full refresh must still record deferred regions as pending.
+    if repair:
+        targets={c:(t and can_call('trade'),r and can_call('rent')) for c,(t,r) in targets.items()}
+        targets={c:(t,r) for c,(t,r) in targets.items() if t or r}
     result={'month':ym,'saved':False,'success':0,'expected':len(district),'errors':failures,'rentErrors':rent_fails,'targetTrade':sum(t for t,r in targets.values()),'targetRent':sum(r for t,r in targets.values())}
-    if not targets:
-        result.update(skipped=True,note='재수집 대상 없음');return result
+    if not targets and not (staging and old and not any(t or r for t,r in pending_targets(district,prior).values())):
+        cov=coverage_for(district,parts,with_rent)
+        deferred=bool(cov['failed'] or (with_rent and cov['rentFailed']))
+        result.update(skipped=True,coverage=cov,deferred=deferred,
+                      note='호출 제한 — 다음 실행에서 이어서 복구' if deferred else '재수집 대상 없음')
+        return result
     print(f"{ym}: {'누락 복구' if repair else '정기 갱신'} 매매 {result['targetTrade']} / 전세 {result['targetRent']} 지역",flush=True)
     successes=0
     with cf.ThreadPoolExecutor(max_workers=WORKERS) as ex:
@@ -245,8 +302,8 @@ def collect_month(ym,key,with_rent,repair=False):
                 a=f.result()
             except Exception as e:
                 a={**prior.get(c,blank())}
-                if t:a.update(tradePending=True,tradeError=safe_error(e))
-                if r:a.update(rentPending=True,rentError=safe_error(e))
+                if t:a.update(tradePending=True,tradeError=safe_error(e),tradeAttemptAt=stamp())
+                if r:a.update(rentPending=True,rentError=safe_error(e),rentAttemptAt=stamp())
             if t:
                 if a.get('tradeError'):failures[c]=a['tradeError']
                 else:successes+=1
@@ -258,33 +315,46 @@ def collect_month(ym,key,with_rent,repair=False):
     result['success']=result['targetTrade']-len(failures)
     result['successfulRequests']=successes
     # No safe way to overlay a partial snapshot onto rows without district codes.
-    if old and not prior and (failures or rent_fails or not with_rent):
-        result['note']='기존 지역 경계 없음 — 기존 월 보존';return result
-    if not old and not successes:
-        result['note']='신규 성공 없음';return result
+    # Even when a new month has no sale rows yet, save independent
+    # rent successes and exact pending flags for the next run.
     rows=[];first=[];slices={}
     # Keep old slices even if boundaries were changed; don't silently delete data.
     for c,a in sorted(parts.items()):
-        meta={k:a[k] for k in ('tradeAt','rentAt','tradePending','rentPending','rentStats') if k in a}
+        meta={k:a[k] for k in ('tradeAt','rentAt','tradePending','rentPending','rentStats','tradeAttemptAt','rentAttemptAt','tradeError','rentError') if k in a}
         slices[c]={'start':len(rows),'count':len(a['rows']),**meta}
         rows.extend(a['rows']);first.extend(a['firstSeen'])
-    if not rows:
+    if old and old.get('rows') and not rows:
         result['note']='전국 매매 0건 — 기존 월 유지';return result
     if old and old.get('source')=='molit' and len(rows)<len(old['rows'])*.8:
         result['note']='월 전체 20% 초과 급감 — 기존 월 유지';return result
-    unresolved=pending_targets(district,parts)
-    mt=[c for c,(t,r) in unresolved.items() if t];mr=[c for c,(t,r) in unresolved.items() if r]
-    coverage={'expected':len(district),'available':sum(bool(parts.get(c,{}).get('tradeAt')) for c in district),
-              'fresh':len(district)-len(mt),'failed':len(mt),
-              'rentAvailable':sum(bool(parts.get(c,{}).get('rentAt')) for c in district),
-              'rentFresh':len(district)-len(mr),'rentFailed':len(mr),'tradeOnly':not with_rent,
-              'pendingTrade':mt,'pendingRent':mr}
-    # fetchedAt is the sale collection freshness indicator, not rent repair time.
+    coverage=coverage_for(district,parts,with_rent)
+    mt=coverage['pendingTrade'];mr=coverage['pendingRent']
+    # Never mark a rent-only recovery as a fresh sale fetch.
     trade_success=result['success']>0
-    fetched=stamp() if trade_success else (old or {}).get('fetchedAt') or stamp()
-    obj={'schema':2,'month':ym,'source':'molit','fetchedAt':fetched,'repairVersion':1,'districtCount':len(district),'coverage':coverage,
+    fetched=stamp() if trade_success else (old or {}).get('fetchedAt')
+    obj={'schema':2,'month':ym,'source':'molit','fetchedAt':fetched,'repairVersion':2,'districtCount':len(district),
+         'districtCodes':sorted(district),'coverage':coverage,
          'districtSlices':slices,'firstSeen':first,'rows':rows}
-    validate_month(obj,ym);write_json(path,obj)
+    validate_month(obj,ym)
+    if staging:
+        # Store successful services independently even if quota expires.
+        # Stage is committed to Git, but not included in the public Pages artifact.
+        write_json(checkpoint,obj)
+        if mt or mr:
+            result.update(staged=True,count=len(rows),coverage=coverage,
+                          note='과거 자료 복구 중 — 기존 공개 데이터 유지')
+            return result
+        # Full API coverage alone cannot justify a suspicious wholesale loss.
+        # Require a nonempty nationwide snapshot and compare legacy province counts.
+        from collections import Counter
+        before=Counter(r[0] for r in published['rows'])
+        after=Counter(r[0] for r in rows)
+        if not rows or any(n>=10 and after[k]<n*.8 for k,n in before.items()):
+            result.update(staged=True,unverified=True,count=len(rows),coverage=coverage,
+                          note='기존 시·도 거래량 대비 20% 초과 감소 — 원본 보존, 수동 확인 필요')
+            return result
+    write_json(path,obj)
+    if staging:checkpoint.unlink(missing_ok=True)
     result.update(saved=True,count=len(rows),coverage=coverage)
     print(f"{ym}: {len(rows):,}건 · 매매 {coverage['fresh']}/{len(district)} · 전세 {coverage['rentFresh']}/{len(district)} · 남은 매매 {len(mt)} / 전세 {len(mr)}",flush=True)
     return result
@@ -293,7 +363,8 @@ def needs_recovery(ym):
     p=DATA/f'{ym}.json'
     if not p.exists():return True
     d=json.loads(p.read_text(encoding='utf-8'))
-    if d.get('source')!='molit' or not d.get('districtSlices'):return False
+    validate_month(d,ym)
+    if d.get('source')!='molit' or not d.get('districtSlices'):return True
     return any(t or r for t,r in pending_targets(districts_for(ym),old_parts(d)).values())
 
 def choose_months(current,start,end,mode,cursor=None):
@@ -307,12 +378,15 @@ def choose_months(current,start,end,mode,cursor=None):
         return sorted(out,reverse=True)
     if mode=='fast':return [current]
     if mode in ('repair','backfill'):
-        candidates=[ym for ym in months_between(202605,current) if needs_recovery(ym)]
+        candidates=[ym for ym in months_between(RECOVERY_START,current) if needs_recovery(ym)]
         # Rotate oldest unfinished month across runs, including after quota limits.
         return [ym for ym in candidates if cursor and ym>cursor]+[ym for ym in candidates if not cursor or ym<=cursor]
     return [current,previous(current)]
 
 def main():
+    global DEADLINE
+    DEADLINE=time.monotonic()+70*60
+    CALLS.update(trade=0,rent=0);BLOCKED.clear()
     p=argparse.ArgumentParser();p.add_argument('--from-month',type=int);p.add_argument('--to-month',type=int);p.add_argument('--mode',choices=('fast','daily','manual','repair','backfill'),default='manual')
     a=p.parse_args();key=os.getenv('MOLIT_SERVICE_KEY','').strip();status={'attemptedAt':stamp(),'mode':a.mode,'results':[]}
     try: status['recoveryCursor']=json.loads((ROOT/'collection_status.json').read_text(encoding='utf-8')).get('recoveryCursor')
@@ -327,32 +401,68 @@ def main():
     if a.mode=='daily' and not a.from_month:
         plan += [(ym,True) for ym in choose_months(current,None,None,'repair',status['recoveryCursor']) if ym not in selected]
     print('수집 대상:',plan,flush=True)
-    for ym,repair in plan:
-        if repair:
-            # Explicit backfill of a legacy snapshot may replace it only after full success.
-            path=DATA/f'{ym}.json'
-            if a.mode=='backfill' and a.from_month and path.exists():
-                obj=json.loads(path.read_text(encoding='utf-8'))
-                if not obj.get('districtSlices'):repair=False
-        if all(k in BLOCKED or CALLS[k]>=BUDGET[k] for k in ('trade','rent')):
-            status['message']='호출 한도/인증 제한 — 다음 정기 실행에서 이어서 복구';break
-        try:res=collect_month(ym,key,a.mode!='fast',repair=repair)
-        except Exception as e:res={'month':ym,'saved':False,'errors':{'month':safe_error(e)}}
-        status['results'].append(res)
-        if repair and not (a.mode=='daily' and ym in selected):status['recoveryCursor']=ym
-        # Daily refresh deliberately checks recent months for new reports and
-        # cancellations; a second pass targets only remaining failures.
-        if a.mode=='daily' and not a.from_month and not repair and res.get('saved'):
+    # First pass updates all requested months once. Subsequent passes
+    # are repair-only, so an already successful service never repeats.
+    # Rotate through months before retrying, rather than starving older gaps.
+    for round_no in range(1,RECOVERY_ROUNDS+1):
+        if not plan:break
+        next_plan=[]
+        for ym,repair in plan:
+            if not (can_call('trade') or (a.mode!='fast' and can_call('rent'))):
+                status['message']='호출 한도/인증 제한 — 다음 실행에서 이어서 복구'
+                break
+            try:res=collect_month(ym,key,a.mode!='fast',repair=repair)
+            except Exception as e:res={'month':ym,'saved':False,'errors':{'month':safe_error(e)}}
+            res['round']=round_no
+            status['results'].append(res)
+            if repair and round_no==1:status['recoveryCursor']=ym
             cov=res.get('coverage',{})
-            if (cov.get('failed',0) and 'trade' not in BLOCKED and CALLS['trade']<BUDGET['trade']) or (cov.get('rentFailed',0) and 'rent' not in BLOCKED and CALLS['rent']<BUDGET['rent']):
-                plan.append((ym,True))
+            if (cov.get('failed',0) and can_call('trade')) or (a.mode!='fast' and cov.get('rentFailed',0) and can_call('rent')):
+                next_plan.append((ym,True))
+        if status.get('message'):break
+        plan=next_plan
+        if plan and round_no<RECOVERY_ROUNDS:
+            delay=2**round_no
+            print(f'복구 {round_no+1}/{RECOVERY_ROUNDS}차: {len(plan)}개월, 실패한 서비스만 재요청 ({delay}초 대기)',flush=True)
+            time.sleep(delay)
     saved=len({r['month'] for r in status['results'] if r['saved']})
     final_by_month={r['month']:r for r in status['results']}
     warning=bool(status.get('message')) or any(
-        (not r['saved'] and not r.get('skipped')) or r.get('errors') or r.get('rentErrors')
+        (not r['saved'] and not r.get('skipped')) or r.get('staged') or r.get('deferred') or r.get('unverified') or r.get('errors') or r.get('rentErrors')
         or (a.mode!='fast' and r.get('coverage',{}).get('rentFailed',0)) or r.get('coverage',{}).get('failed',0)
         for r in final_by_month.values())
     successful=sum(r.get('successfulRequests',0) for r in status['results'])
+    # Record outstanding work across the automatic scope, not just
+    # attempted months. Fast mode intentionally ignores rent in its own state.
+    backlog=[]
+    for ym in months_between(RECOVERY_START,current):
+        path=DATA/f'{ym}.json'
+        if not path.exists():
+            n=len(districts_for(ym))
+            backlog.append({'month':ym,'trade':n,'rent':n,'missingMonth':True})
+            continue
+        try:
+            obj=json.loads(path.read_text(encoding='utf-8'))
+            if obj.get('source')!='molit' or not obj.get('districtSlices'):
+                n=len(districts_for(ym))
+                staged=stage_path(ym)
+                if staged.exists():
+                    st=json.loads(staged.read_text(encoding='utf-8'));validate_month(st,ym)
+                    cov=coverage_for(districts_for(ym),old_parts(st),True)
+                    backlog.append({'month':ym,'trade':cov['failed'],'rent':cov['rentFailed'],'staged':True,'awaitingPublication':not (cov['failed'] or cov['rentFailed'])})
+                else:backlog.append({'month':ym,'trade':n,'rent':n,'legacy':True})
+                continue
+            cov=coverage_for(districts_for(ym),old_parts(obj),True)
+            if cov['failed'] or cov['rentFailed']:
+                backlog.append({'month':ym,'trade':cov['failed'],'rent':cov['rentFailed']})
+        except (ValueError,OSError,TypeError,KeyError):
+            backlog.append({'month':ym,'unverified':True})
+    status['recovery']={'roundLimit':RECOVERY_ROUNDS,'scopeStart':RECOVERY_START,
+                        'pendingTrade':sum(x.get('trade',0) for x in backlog),
+                        'pendingRent':sum(x.get('rent',0) for x in backlog),'months':backlog,
+                        'blocked':dict(BLOCKED)}
+    print(f"SMART RECOVERY 잔여: 매매 {status['recovery']['pendingTrade']} / 전세 {status['recovery']['pendingRent']} 지역·월",flush=True)
+    status['stagedMonths']=len({r['month'] for r in status['results'] if r.get('staged') and not final_by_month[r['month']].get('saved')})
     status.update(state='partial' if warning and successful else 'failed' if warning else 'ok',calls=CALLS,savedMonths=saved)
     write_json(ROOT/'collection_status.json',status);build_manifest()
     return 2 if warning and successful else 1 if warning else 0

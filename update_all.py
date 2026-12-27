@@ -16,14 +16,14 @@ def validate_month(obj,ym):
     if obj.get('schema')!=2 or obj.get('month')!=ym or obj.get('source') not in ('legacy','molit'):
         raise ValueError(f'{ym}: 잘못된 데이터 형식')
     rows=obj['rows']
-    if not rows: raise ValueError(f'{ym}: 데이터 없음')
+    if not rows and not (obj.get('source')=='molit' and obj.get('repairVersion')==2): raise ValueError(f'{ym}: 데이터 없음')
     for r in rows:
         if len(r)!=len(FIELDS) or r[6]!=ym or not all(isinstance(r[i],str) for i in (0,1,2,3,11,12,13)):
             raise ValueError(f'{ym}: 잘못된 행')
         if not r[0] or not r[1] or not r[3] or not all(isinstance(r[i],(int,float)) and math.isfinite(r[i]) for i in (4,5,6,7,8,9,14)) or r[4]<=0 or r[8]<=0 or r[9]<0 or r[14]<0 or r[10] not in (None,True,False):
             raise ValueError(f'{ym}: 유효하지 않은 값')
         date(ym//100,ym%100,int(r[7]))
-    if obj['source']=='molit' and (not obj.get('fetchedAt') or obj.get('districtCount',0)<200):
+    if obj['source']=='molit' and ((not obj.get('fetchedAt') and not (obj.get('repairVersion')==2 and not rows and obj.get('coverage',{}).get('available')==0)) or obj.get('districtCount',0)<200):
         raise ValueError(f'{ym}: 수집 메타데이터 누락')
     first=obj.get('firstSeen')
     if first is not None and (len(first)!=len(rows) or any(x is not None and (not isinstance(x,int) or x<20000101 or x>20991231) for x in first)):
@@ -34,11 +34,15 @@ def validate_month(obj,ym):
             if m['start']!=cursor or m['count']<0:raise ValueError(f'{ym}: 지역 경계 불일치')
             cursor+=m['count']
         if cursor!=len(rows):raise ValueError(f'{ym}: 지역별 건수 불일치')
-    if obj.get('repairVersion')==1:
+    if obj.get('repairVersion') in (1,2):
         c=obj.get('coverage',{});expected=obj.get('districtCount')
         if c.get('expected')!=expected or not isinstance(expected,int) or expected<=0:
             raise ValueError(f'{ym}: 복구 대상 지역 수 불일치')
         slices=obj.get('districtSlices',{})
+        codes=obj.get('districtCodes')
+        if obj.get('repairVersion')==2:
+            if not isinstance(codes,list) or len(codes)!=expected or any(not isinstance(x,str) for x in codes) or len(set(codes))!=expected:
+                raise ValueError(f'{ym}: 대상 지역 코드 불일치')
         for kind,avail,fresh,failed,pending in [('trade','available','fresh','failed','pendingTrade'),('rent','rentAvailable','rentFresh','rentFailed','pendingRent')]:
             ids=c.get(pending)
             if not isinstance(ids,list) or len(ids)!=len(set(ids)) or any(not isinstance(x,str) for x in ids):
@@ -47,6 +51,11 @@ def validate_month(obj,ym):
                 raise ValueError(f'{ym}: 복구 범위 오류')
             if c[failed]!=len(ids) or c[fresh]+c[failed]!=expected or c[fresh]>c[avail]:
                 raise ValueError(f'{ym}: 복구 집계 불일치')
+            if obj.get('repairVersion')==2:
+                actual_available=sum(bool(slices.get(code,{}).get(kind+'At')) for code in codes)
+                actual_pending={code for code in codes if not slices.get(code,{}).get(kind+'At') or slices.get(code,{}).get(kind+'Pending')}
+                if actual_available!=c[avail] or actual_pending!=set(ids):
+                    raise ValueError(f'{ym}: 실제 지역별 상태와 수집률 불일치')
             for code in ids:
                 a=slices.get(code,{})
                 if a.get(kind+'At') and not a.get(kind+'Pending'):
@@ -81,13 +90,26 @@ def build_manifest():
         ym=int(p.stem);raw=p.read_bytes();obj=json.loads(raw);rows=validate_month(obj,ym)
         months.append({'month':ym,'file':f'data/{p.name}','hash':hashlib.sha256(raw).hexdigest()[:16],
             'source':obj['source'],'fetchedAt':obj.get('fetchedAt'),'count':len(rows),
-            'activeCount':sum(r[10] is not True for r in rows),'latestDate':max(r[6]*100+r[7] for r in rows),
+            'activeCount':sum(r[10] is not True for r in rows),'latestDate':max((r[6]*100+r[7] for r in rows),default=None),
             'regions':sorted(set(r[0] for r in rows)),'coverage':obj.get('coverage'),'lastSeenDate':max((d for d in obj.get('firstSeen',[]) if d),default=None)})
+    # Public coverage and unpublished recovery checkpoints are deliberately
+    # separate. Never give a legacy month credit before atomic publication.
+    from district_rules import districts_for
+    for m in months:
+        if m['source']!='legacy':continue
+        ym=m['month']
+        if (ROOT/'districts.json').exists():
+            m['targetDistricts']=len(districts_for(ym,ROOT))
+        checkpoint=ROOT/'recovery_stage'/f'{ym}.json'
+        if checkpoint.exists():
+            obj=json.loads(checkpoint.read_text(encoding='utf-8'));validate_month(obj,ym)
+            c=obj['coverage']
+            m['recoveryProgress']={k:c[k] for k in ('expected','fresh','rentFresh','failed','rentFailed')}
     if not months: raise ValueError('월별 데이터 없음')
-    manifest={'schema':2,'fields':FIELDS,'months':months,'lastApiUpdate':max((m['fetchedAt'] for m in months if m['fetchedAt']),default=None),'latestDate':max(m['latestDate'] for m in months),'total':sum(m['count'] for m in months)}
+    manifest={'schema':2,'fields':FIELDS,'months':months,'lastApiUpdate':max((m['fetchedAt'] for m in months if m['fetchedAt']),default=None),'latestDate':max((m['latestDate'] for m in months if m['latestDate'] is not None),default=None),'total':sum(m['count'] for m in months)}
     status=ROOT/'collection_status.json'
     if status.exists():
-        st=json.loads(status.read_text(encoding='utf-8'));manifest['collection']={k:st.get(k) for k in ('attemptedAt','mode','state','savedMonths','message')}
+        st=json.loads(status.read_text(encoding='utf-8'));manifest['collection']={k:st.get(k) for k in ('attemptedAt','mode','state','savedMonths','message','recovery')}
     write_json(ROOT/'manifest.json',manifest);print(f"검증 완료: {len(months)}개월 / {manifest['total']:,}건")
     return manifest
 if __name__=='__main__':

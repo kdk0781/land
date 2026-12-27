@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#0d1117">
     <title>RealDash — 아파트 실거래 분석</title>
     <link rel="stylesheet" href="css/style.css?v=2.0">
-    <script src="js/script.js?v=2.1" defer></script>
+    <script src="js/script.js?v=2.6" defer></script>
     <link rel="stylesheet" href="css/lab-bridge.css?v=2.4">
     <script src="js/lab-bridge.js?v=2.4" defer></script>
 	<script>
@@ -18,8 +18,8 @@
         }
     </script>
 <style>@media(min-width:1000px){.insight-panel{grid-template-columns:repeat(5,minmax(0,1fr))}}#live-status{padding-top:0;padding-bottom:.35rem}</style>
-<link rel="stylesheet" href="css/suite.css?v=2.5">
-<script src="js/suite.js?v=2.5" defer></script>
+<link rel="stylesheet" href="css/suite.css?v=2.6">
+<script src="js/suite.js?v=2.6" defer></script>
 </head>
 <body>
 
@@ -46,12 +46,12 @@
         <div class="status-line" id="data-status" role="status">데이터 상태 확인 중</div><div id="live-status" class="status-line" aria-live="polite">최신 공개자료 확인 중</div>
         <div class="tab-bar" aria-label="시세표 분석 메뉴">
             <button class="tab-btn active" data-mode="latest"><span>⚡</span> 최신 거래</button>
-            <button class="tab-btn" data-mode="new_seen"><span>◷</span> 새로 확인</button>
+            <button class="tab-btn" data-mode="new_seen"><span>◷</span> 새로 확인된 거래</button>
             <button class="tab-btn" data-mode="volume"><span>🔥</span> 거래량</button>
             <button class="tab-btn" data-mode="top_price"><span>👑</span> 최고가</button>
-            <button class="tab-btn" data-mode="gap_invest"><span>🎯</span> 갭투자</button>
-            <button class="tab-btn" data-mode="high"><span>↗</span> 기간 신고가</button>
-            <button class="tab-btn" data-mode="drop"><span>↘</span> 최고 대비 하락</button>
+            <button class="tab-btn" data-mode="gap_invest"><span>🎯</span> 전세 끼고 매수</button>
+            <button class="tab-btn" data-mode="high"><span>↗</span> 기간 내 최고가</button>
+            <button class="tab-btn" data-mode="drop"><span>↘</span> 이전 최고가 대비 하락</button>
             <button class="tab-btn" data-mode="cancel"><span>⊘</span> 해제 거래</button>
             <button class="tab-btn" data-mode="trend"><span>▥</span> 시장 동향</button>
             <button class="tab-btn" data-mode="region"><span>▦</span> 지역 히트맵</button>
@@ -64,11 +64,11 @@
 <div class="stats-wrap">
     <div class="stats-filter-inner">
         <div class="stats-row">
-            <div class="stat-item"><div class="stat-label">평균 거래가</div><div class="stat-value" id="stat-avg">—</div></div>
+            <div class="stat-item"><div class="stat-label">평균 매매가</div><div class="stat-value" id="stat-avg">—</div></div>
             <div class="stat-div"></div>
-            <div class="stat-item"><div class="stat-label">중위 거래가</div><div class="stat-value" id="stat-med">—</div></div>
+            <div class="stat-item"><div class="stat-label">중간 매매가(중위가)</div><div class="stat-value" id="stat-med">—</div></div>
             <div class="stat-div"></div>
-            <div class="stat-item"><div class="stat-label">최고 거래가</div><div class="stat-value up" id="stat-max">—</div></div>
+            <div class="stat-item"><div class="stat-label">최고 매매가</div><div class="stat-value up" id="stat-max">—</div></div>
         </div>
         <div class="date-filter-row">
             <div class="date-filter-group">
@@ -93,7 +93,7 @@
         <input type="search" id="search-input" placeholder="🔍 아파트명 검색" class="f-input" aria-label="아파트명 검색">
         <select id="area-select" class="f-select" aria-label="면적 필터"><option value="all">전체 면적</option><option value="small">60㎡ 미만</option><option value="mid">60~85㎡</option><option value="large">85㎡ 초과</option></select>
     </div>
-    <div class="rd-quick-actions"><button id="lab-clear" class="rd-btn">필터 초기화</button><a id="lab-scope" class="rd-btn" href="js/lab.html">현재 조건 분석 ↗</a><span id="lab-filter-count" aria-live="polite"></span></div>
+    <div class="rd-quick-actions"><button id="lab-clear" class="rd-btn">필터 초기화</button><a id="lab-scope" class="rd-btn" href="js/lab.html">현재 조건으로 상세 분석 ↗</a><span id="lab-filter-count" aria-live="polite"></span></div>
 </div>
 
 <!-- 카드 그리드 -->
