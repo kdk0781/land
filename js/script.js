@@ -17,6 +17,8 @@ let manifest=null,allRows=[],scopeRows=[],filteredRows=[],renderedCount=0,mode='
 let watch=[];
 try{watch=JSON.parse(localStorage.getItem(watchKey)||'[]');if(!Array.isArray(watch))watch=[];watch=watch.filter(x=>typeof x==='string').slice(0,30)}catch{}
 const cache=new Map();
+let checking=false,followLatest=true,lastManifestCheck=0,manifestSignature='',lastScopeWarning='',scopeLoadFailed=false;
+const kstMonth=()=>Number(new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit'}).format(new Date()).replace('-',''));
 function saveWatch(){try{localStorage.setItem(watchKey,JSON.stringify(watch))}catch{}}
 function setStatus(text,warn=false){g('data-status').textContent=text;g('data-status').classList.toggle('warn',warn)}
 function setLoader(t){g('loader').style.display='flex';document.querySelector('.loader-text').textContent=t}
@@ -31,21 +33,56 @@ function chooseDefaults(){
  const latest=manifest.months.at(-1).month;const from=manifest.months.find(m=>monthIdx(m.month)>=monthIdx(latest)-2)?.month||latest;
  g('date-from').value=ymText(from);g('date-to').value=ymText(latest);
 }
+function normalizeManifest(m){
+ if(m.schema!==2||!Array.isArray(m.months)||!m.months.length)throw Error('데이터 목록 형식 오류');
+ m.months.sort((a,b)=>a.month-b.month);return m
+}
+function updateDateLimits(){
+ for(const id of ['date-from','date-to']){g(id).min=ymText(manifest.months[0].month);g(id).max=ymText(Math.max(manifest.months.at(-1).month,kstMonth()))}
+}
 async function init(){
  setLoader('데이터 목록 확인 중...');
  try{
-  manifest=await getJSON('manifest.json',AbortSignal.timeout(20000));
-  if(manifest.schema!==2||!Array.isArray(manifest.months)||!manifest.months.length)throw Error('데이터 목록 형식 오류');
-  manifest.months.sort((a,b)=>a.month-b.month);
-  for(const id of ['date-from','date-to']){g(id).min=ymText(manifest.months[0].month);g(id).max=ymText(manifest.months.at(-1).month)}
-  chooseDefaults();await loadPeriod()
- }catch(e){hideLoader();setStatus('데이터 목록 로드 실패 · 새로고침하세요',true);g('card-grid').innerHTML='<div class="empty-state"><p>데이터 목록을 읽을 수 없습니다. manifest.json 배포 여부를 확인하세요.</p></div>';console.error(e)}
+  manifest=normalizeManifest(await getJSON('manifest.json?check='+Date.now(),AbortSignal.timeout(20000)));
+  manifestSignature=JSON.stringify(manifest);lastManifestCheck=Date.now();
+  updateDateLimits();chooseDefaults();await loadPeriod()
+ }catch(e){hideLoader();setStatus('데이터 목록 로드 실패 · 갱신 버튼으로 재시도',true);g('card-grid').innerHTML='<div class="empty-state"><p>데이터 목록을 읽을 수 없습니다. manifest.json 배포 여부를 확인하세요.</p></div>';console.error(e)}
 }
-function decode(r,source){
+async function refreshManifest(force=false){
+ if(checking||loading||(!force&&document.hidden))return;
+ // 상세 이력/계산기 사용 중 자동 갱신은 유예합니다.
+ if(!force&&document.querySelector('.modal-overlay.open'))return;
+ checking=true;
+ try{
+  if(!manifest){await init();return;}
+  const next=normalizeManifest(await getJSON('manifest.json?check='+Date.now(),AbortSignal.timeout(20000)));
+  lastManifestCheck=Date.now();
+  const sig=JSON.stringify(next);
+  if(sig!==manifestSignature||force||scopeLoadFailed){
+   manifest=next;manifestSignature=sig;updateDateLimits();
+   if(followLatest)chooseDefaults();await loadPeriod();
+  }else updateLiveStatus();
+ }catch(e){setStatus('갱신 확인 실패 · 이전 로드 자료 유지',true)}
+ finally{checking=false}
+}
+function updateLiveStatus(extra=lastScopeWarning){
+ lastScopeWarning=extra;
+ if(!manifest)return;
+ const latest=manifest.months.at(-1),latestDate=manifest.latestDate?docDate(manifest.latestDate):'—';
+ const overdue=latest.month<kstMonth()||!latest.fetchedAt||Date.now()-Date.parse(latest.fetchedAt)>3*3600e3;
+ const c=latest.coverage,attempt=manifest.collection;
+ const fmt=t=>t?new Date(t).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'미확인';
+ const coverage=c?' · 최신월 지역 '+c.fresh+'/'+c.expected+' (보유 '+c.available+') · 전세 '+c.rentAvailable+'/'+c.expected:'';
+ const failure=attempt&&attempt.state!=='ok'?' · 최근 수집 '+(attempt.state==='failed'?'실패':'부분 성공'):'';
+ const warn=overdue||!!failure||!!extra||(c&&(c.fresh<c.expected||c.rentAvailable<c.expected));
+ setStatus('최신 계약 '+latestDate+' · API 수집 '+fmt(latest.fetchedAt)+coverage+failure+(overdue?' · 최신월 갱신 대기':'')+(extra?' · '+extra:''),!!warn);
+ const el=g('live-status');if(el)el.textContent='1시간 수집 예정 · 2분마다 공개자료 확인 · 마지막 확인 '+(lastManifestCheck?new Date(lastManifestCheck).toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul'}):'—')+' · 최근 수집 시도 '+fmt(attempt?.attemptedAt);
+}
+function decode(r,source,firstSeen=null){
  if(!Array.isArray(r)||r.length!==15||!Number.isFinite(r[4])||!Number.isFinite(r[8])||r[4]<=0||r[8]<=0)return null;
  const [sido,sg,dong,apt,area,floor,ym,day,price,jPrice,cancel,kind,aptId,jibun,rentCount]=r;
  const pyung=area/3.3058;
- return {sido,sg,dong,apt,area,floor,ym,day,price,jPrice,cancel,kind,aptId,jibun,rentCount,source,pyung:pyung.toFixed(1),pyungPrice:Math.round(price/pyung),gap:price-jPrice,jRatio:jPrice/price*100}
+ return {sido,sg,dong,apt,area,floor,ym,day,price,jPrice,cancel,kind,aptId,jibun,rentCount,source,firstSeen,pyung:pyung.toFixed(1),pyungPrice:Math.round(price/pyung),gap:price-jPrice,jRatio:jPrice/price*100}
 }
 async function loadPeriod(){
  if(!manifest)return;
@@ -54,7 +91,7 @@ async function loadPeriod(){
  g('date-error').textContent='';
  const token=++loadToken;activeFetch?.abort();activeFetch=new AbortController();const signal=activeFetch.signal;
  const selected=manifest.months.filter(m=>m.month>=from&&m.month<=to);
- let loaded=[],errors=[];loading=true;g('export-csv').disabled=true;setLoader('월별 데이터 준비 중...');
+ let loaded=[],errors=[];const oldByMonth=groupBy(allRows,d=>d.ym);loading=true;g('export-csv').disabled=true;setLoader('월별 데이터 준비 중...');
  try{
   // Parallel batches; bounded cache avoids retaining many years in memory.
   for(let i=0;i<selected.length;i+=3){
@@ -65,24 +102,23 @@ async function loadPeriod(){
     if(!/^data\/\d{6}\.json$/.test(m.file))throw Error('파일 경로 오류');
     const j=await getJSON(key,AbortSignal.any([signal,AbortSignal.timeout(45000)]));
     if(j.schema!==2||j.month!==m.month||!Array.isArray(j.rows)||j.rows.length!==m.count)throw Error('월 데이터 검증 실패');
-    const rows=j.rows.map(r=>decode(r,j.source)).filter(Boolean);
+    const rows=j.rows.map((r,i)=>decode(r,j.source,j.firstSeen?.[i]??null)).filter(Boolean);
     if(rows.length!==m.count)throw Error('데이터 행 검증 실패');
     cache.set(key,rows);while(cache.size>5)cache.delete(cache.keys().next().value);
     return rows
    }));
    if(token!==loadToken)return;
-   result.forEach((v,i)=>{if(v.status==='fulfilled')loaded=loaded.concat(v.value);else errors.push(batch[i].month)});
+   result.forEach((v,i)=>{if(v.status==='fulfilled')loaded=loaded.concat(v.value);else {errors.push(batch[i].month);loaded=loaded.concat(oldByMonth.get(batch[i].month)||[])}});
    setLoader('월별 데이터 로드 '+Math.min(i+3,selected.length)+' / '+selected.length)
   }
   if(token!==loadToken)return;
-  allRows=loaded;loading=false;g('export-csv').disabled=false;hideLoader();
+  allRows=loaded;scopeLoadFailed=errors.length>0;loading=false;g('export-csv').disabled=false;hideLoader();
   const gaps=monthIdx(to)-monthIdx(from)+1-selected.length;
   const legacy=selected.filter(m=>m.source==='legacy').length;
-  const latestFile=manifest.months.at(-1);const stale=!latestFile.fetchedAt||Date.now()-Date.parse(latestFile.fetchedAt)>3*864e5||Date.now()-Date.parse(docDate(manifest.latestDate)+'T00:00:00+09:00')>45*864e5;
-  setStatus('최신 계약 '+docDate(manifest.latestDate)+' · API 갱신 '+(manifest.lastApiUpdate?new Date(manifest.lastApiUpdate).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'미확인 (기존 자료)')+' · '+(errors.length?'로드 실패 '+errors.join(', ')+' · ':'')+(gaps?'미수집 '+gaps+'개월 · ':'')+(legacy?'과거 자료 '+legacy+'개월 (해제정보 미확인) · ':'')+(stale?'갱신 점검 필요':'최근 API 수집 이력 있음'),stale||!!errors.length||!!gaps||!!legacy);
+  updateLiveStatus([errors.length?'로드 실패 (기존 자료가 있으면 유지) '+errors.join(', '):'',gaps?'미수집 '+gaps+'개월':'',legacy?'과거 자료 '+legacy+'개월 (해제 미확인)':''].filter(Boolean).join(' · '));
   g('total-count').textContent=allRows.length.toLocaleString();
   syncRegions();applyFilter();updateStickyOffsets();
- }catch(e){if(token===loadToken){loading=false;hideLoader();setStatus('로드 실패: '+e.message,true)}}
+ }catch(e){if(token===loadToken){loading=false;scopeLoadFailed=true;hideLoader();setStatus('로드 실패: '+e.message,true)}}
 }
 function opts(el,list,label){const prev=el.value;el.replaceChildren(new Option(label,'all'),...list.map(x=>new Option(x,x)));el.value=list.includes(prev)?prev:'all';}
 function syncRegions(){
@@ -115,9 +151,10 @@ function applyFilter(){
  scopeRows=allRows.filter(d=>(s==='all'||d.sido===s)&&(q==='all'||d.sg===q)&&(dong==='all'||d.dong===dong)&&(!search||d.apt.toLowerCase().includes(search))&&(area==='all'||(area==='small'?d.area<60:area==='mid'?d.area>=60&&d.area<=85:d.area>85)));
  const active=scopeRows.filter(d=>d.cancel!==true),cancel=scopeRows.filter(d=>d.cancel===true),unknown=scopeRows.filter(d=>d.cancel===null).length;
  const changes=momentum(active),high=changes.filter(d=>d.change>0),drop=changes.filter(d=>d.change<=-5);
- stats(active);g('market-insights').innerHTML=[['유효·미확인 거래',active.length.toLocaleString()+'건'],['기간 최고 경신',high.length.toLocaleString()+'건'],['이전 최고 대비 -5%↓',drop.length.toLocaleString()+'건'],['확인된 계약 해제',cancel.length.toLocaleString()+'건']].map(([a,b])=>'<div class="insight-cell"><small>'+a+'</small><strong>'+b+'</strong></div>').join('')+'<div class="insight-note">선택 계약기간·지역 기준. 최고 경신은 같은 지역·단지명·전용면적의 이전 계약일 가격 비교(직거래 제외)이며 역대 신고가가 아닙니다. 해제 미확인 '+unknown.toLocaleString()+'건은 기존 자료로 함께 집계됩니다.</div>';
+ stats(active);g('market-insights').innerHTML=[['유효·미확인 거래',active.length.toLocaleString()+'건'],['새로 확인된 거래',active.filter(d=>d.firstSeen).length.toLocaleString()+'건'],['기간 최고 경신',high.length.toLocaleString()+'건'],['이전 최고 대비 -5%↓',drop.length.toLocaleString()+'건'],['확인된 계약 해제',cancel.length.toLocaleString()+'건']].map(([a,b])=>'<div class="insight-cell"><small>'+a+'</small><strong>'+b+'</strong></div>').join('')+'<div class="insight-note">선택 계약기간·지역 기준. 최고 경신은 같은 지역·단지명·전용면적의 이전 계약일 가격 비교(직거래 제외)이며 역대 신고가가 아닙니다. 새로 확인은 최초 수집 이후 RealDash가 추가 확인한 날짜(신고일 아님). 해제 미확인 '+unknown.toLocaleString()+'건은 기존 자료로 함께 집계됩니다.</div>';
  const panel=g('analysis-panel');panel.hidden=true;g('card-grid').hidden=false;
  if(mode==='latest')filteredRows=active.sort(daySort);
+ else if(mode==='new_seen')filteredRows=active.filter(d=>d.firstSeen).sort((a,b)=>b.firstSeen-a.firstSeen||daySort(a,b));
  else if(mode==='top_price')filteredRows=active.sort((a,b)=>b.price-a.price||daySort(a,b));
  else if(mode==='gap_invest')filteredRows=active.filter(d=>d.jPrice>0).sort((a,b)=>b.jRatio-a.jRatio);
  else if(mode==='high')filteredRows=high.sort(daySort);
@@ -138,14 +175,14 @@ function card(d,i){
  const html='<article class="card '+(vol?'card-rank '+(i<3?'top':''):'')+'" tabindex="0" role="button" data-row="'+i+'" aria-label="'+esc(d.apt)+' 거래 이력">'+
  '<div class="badge-row">'+(vol?'<span class="rank-label">'+(i+1)+'위</span><span class="vol-badge">'+d.count+'건</span>':'<span class="badge badge-region">'+titleLabel(d)+'</span>')+(d.cancel===true?'<span class="cancel-tag">계약 해제</span>':'')+(chg?'<span class="'+(d.change>0?'rd-high':'rd-drop')+'">'+(d.change>0?'+':'')+d.change.toFixed(1)+'%</span>':'')+'</div>'+
  '<div class="card-name">'+esc(d.apt)+'</div><div class="card-meta">'+(vol?titleLabel(d):d.area+'㎡ · '+d.pyung+'평 · '+d.floor+'층')+'</div>'+
- (vol?'':'<div class="card-date-row">📅 '+dateText(d)+(d.kind?' · '+esc(d.kind):'')+'</div>')+
+ (vol?'':'<div class="card-date-row">📅 '+dateText(d)+(d.firstSeen?' · 확인 '+docDate(d.firstSeen):'')+(d.kind?' · '+esc(d.kind):'')+'</div>')+
  (gap?'<div class="gap-grid"><div class="gap-cell"><div class="gap-cell-label">매매가</div><div class="gap-cell-value">'+money(d.price)+'</div></div><div class="gap-div"></div><div class="gap-cell"><div class="gap-cell-label">평균 전세가</div><div class="gap-cell-value">'+money(d.jPrice)+'</div></div><div class="gap-div"></div><div class="gap-cell"><div class="gap-cell-label">GAP</div><div class="gap-cell-value accent">'+money(d.gap)+'</div></div></div><div class="card-meta">전세가율 '+d.jRatio.toFixed(1)+'% · '+(d.rentCount?d.rentCount+'건 표본':'기존 표본 미확인')+'</div>':
  '<div class="card-bottom"><div>'+(vol?'<div class="price-sub">최고 '+money(d.maxP)+'</div><div class="price-sub">최저 '+money(d.minP)+'</div>':'<div class="price-main">'+money(d.price)+'</div><div class="price-sub">'+(chg?'이전 최고 '+money(d.prior):'평당 '+d.pyungPrice.toLocaleString()+'만')+'</div>')+'</div><button class="loan-btn" data-loan="'+i+'">💰 대출 계산</button></div>')+'</article>';
  return html
 }
 function renderPage(){
  const grid=g('card-grid'),btn=g('more-btn');if(grid.hidden){btn.hidden=true;return}
- if(!filteredRows.length){grid.innerHTML='<div class="empty-state"><div class="empty-icon">🔍</div><p class="empty-msg">조건에 맞는 거래가 없습니다.</p></div>';btn.hidden=true;return}
+ if(!filteredRows.length){grid.innerHTML='<div class="empty-state"><div class="empty-icon">🔍</div><p class="empty-msg">'+(mode==='new_seen'?'아직 추가로 확인된 거래가 없습니다. 첫 수집은 비교 기준으로 저장됩니다.':'조건에 맞는 거래가 없습니다.')+'</p></div>';btn.hidden=true;return}
  const items=filteredRows.slice(renderedCount,renderedCount+30);
  grid.insertAdjacentHTML('beforeend',items.map((d,i)=>card(d,renderedCount+i)).join(''));renderedCount+=items.length;
  btn.hidden=renderedCount>=filteredRows.length
@@ -206,15 +243,15 @@ function recalc(){
 function switchTab(t){document.querySelectorAll('.modal-tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));document.querySelectorAll('.modal-panel').forEach(p=>p.classList.toggle('hidden',p.id!=='panel-'+t));recalc()}
 function csvCell(v){let s=String(v??'');if(/^[=+@\-\t\r]/.test(s)&&typeof v!=='number')s="'"+s;return '"'+s.replaceAll('"','""')+'"'}
 function exportCSV(){
- const rows=scopeRows;const fields=['시도','시군구','동','아파트','면적㎡','층','계약일','매매가(만원)','전세평균(만원)','해제','거래유형','자료'];
- const csv=[fields,...rows.map(d=>[d.sido,d.sg,d.dong,d.apt,d.area,d.floor,dateText(d),d.price,d.jPrice||'',d.cancel===null?'미확인':d.cancel?'해제':'미해제',d.kind,d.source])].map(a=>a.map(csvCell).join(',')).join('\r\n');
+ const rows=scopeRows;const fields=['시도','시군구','동','아파트','면적㎡','층','계약일','매매가(만원)','전세평균(만원)','해제','거래유형','자료','RealDash 최초확인일'];
+ const csv=[fields,...rows.map(d=>[d.sido,d.sg,d.dong,d.apt,d.area,d.floor,dateText(d),d.price,d.jPrice||'',d.cancel===null?'미확인':d.cancel?'해제':'미해제',d.kind,d.source,d.firstSeen?docDate(d.firstSeen):''])].map(a=>a.map(csvCell).join(',')).join('\r\n');
  const url=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'})),link=document.createElement('a');link.href=url;link.download='RealDash_'+g('date-from').value+'_'+g('date-to').value+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
 }
 document.addEventListener('DOMContentLoaded',()=>{
  const theme=g('theme-toggle');theme.textContent=document.documentElement.dataset.theme==='dark'?'☀️':'🌙';theme.onclick=()=>{let t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;theme.textContent=t==='dark'?'☀️':'🌙';try{localStorage.setItem('theme',t)}catch{}};
  g('sido-select').onchange=()=>{syncGu();applyFilter()};g('gu-select').onchange=()=>{syncDong();applyFilter()};g('dong-select').onchange=applyFilter;g('area-select').onchange=applyFilter;
  let timer;g('search-input').oninput=()=>{clearTimeout(timer);timer=setTimeout(applyFilter,180)};
- g('date-from').onchange=loadPeriod;g('date-to').onchange=loadPeriod;g('reset-date').onclick=()=>{chooseDefaults();loadPeriod()};g('export-csv').onclick=exportCSV;
+ g('date-from').onchange=()=>{followLatest=false;loadPeriod()};g('date-to').onchange=()=>{followLatest=false;loadPeriod()};g('reset-date').onclick=()=>{followLatest=true;chooseDefaults();loadPeriod()};g('refresh-data').onclick=()=>refreshManifest(true);g('export-csv').onclick=exportCSV;
  document.querySelectorAll('.tab-btn').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;document.querySelectorAll('.tab-btn').forEach(x=>x.classList.toggle('active',x===b));applyFilter()});
  g('more-btn').onclick=renderPage;if('IntersectionObserver'in window){new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)&&!g('more-btn').hidden&&!loading)renderPage()},{rootMargin:'150px'}).observe(g('more-btn'))}g('manual-calc').onclick=()=>openCalc({apt:'직접 입력',price:0,maxP:0});g('card-grid').addEventListener('click',e=>{const loan=e.target.closest('[data-loan]'),card=e.target.closest('[data-row]');if(loan)openCalc(filteredRows[Number(loan.dataset.loan)]);else if(card)history(filteredRows[Number(card.dataset.row)])});
  g('card-grid').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('[data-row]')){e.preventDefault();history(filteredRows[Number(e.target.dataset.row)])}});
@@ -225,5 +262,5 @@ document.addEventListener('DOMContentLoaded',()=>{
  for(const id of ['history-modal','dsr-modal']){g(id).setAttribute('aria-hidden','true');g(id).addEventListener('click',e=>{if(e.target===g(id))closeModal(id)})}
  document.addEventListener('keydown',e=>{if(e.key==='Escape'){for(const id of ['history-modal','dsr-modal'])if(g(id).classList.contains('open'))closeModal(id)}});
  window.addEventListener('resize',updateStickyOffsets,{passive:true});if('ResizeObserver'in window)new ResizeObserver(updateStickyOffsets).observe(document.querySelector('.app-header'));
- updateStickyOffsets();init()
+ updateStickyOffsets();init();setInterval(()=>refreshManifest(),120000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshManifest()})
 });
