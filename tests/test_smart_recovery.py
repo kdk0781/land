@@ -19,6 +19,8 @@ class SmartRecoveryTests(unittest.TestCase):
         for code in DIST:
             slices[code]={'start':len(rows),'count':1,'tradeAt':DATE,'rentAt':DATE}
             rows.append(row())
+            stats=[['동','단지','1',84.9,20000,1]]
+            slices[code].update(rentStats=stats,tradeAudit=f.audit('trade',code,YM,[sale()],[row()],DATE,False),rentAudit=f.audit('rent',code,YM,[dict(rent(),deposit='20000')],stats,DATE,False,{'jeonse':1,'monthlyRent':0,'unmatchedAddress':0,'stored':1}))
         slices['00001']['rentPending']=True
         slices['00002']['tradePending']=True
         c={'expected':200,'available':200,'fresh':199,'failed':1,'rentAvailable':200,

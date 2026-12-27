@@ -59,6 +59,8 @@ class RepairTests(unittest.TestCase):
         for c in districts:
             slices[c]={'start':len(rows),'count':1,'tradeAt':DATE,'rentAt':DATE,'tradePending':False,'rentPending':False}
             rows.append(row())
+            stats=[['동','단지','1',84.9,20000,1]]
+            slices[c].update(rentStats=stats,tradeAudit=f.audit('trade',c,YM,[sale()],[row()],DATE,False),rentAudit=f.audit('rent',c,YM,[dict(rent(),deposit='20000')],stats,DATE,False,{'jeonse':1,'monthlyRent':0,'unmatchedAddress':0,'stored':1}))
         slices['00001']['rentAt']=None
         slices['00002']['tradePending']=True
         rows[slices['00001']['start']][9]=0;rows[slices['00001']['start']][14]=0
