@@ -59,7 +59,7 @@ class HistoryTests(unittest.TestCase):
                 self.assertFalse(f.needs_recovery(YM))
     def test_suspicious_reduction_keeps_original(self):
         with tempfile.TemporaryDirectory() as tmp:
-            td=Path(tmp);p=self.fixture(td,300);before=p.read_bytes()
+            td=Path(tmp);p=self.fixture(td,500);before=p.read_bytes()
             with self.env(td),patch.object(f,'get_all',side_effect=lambda k,*a:[raw(k)]):
                 r=f.collect_month(YM,'key',True,repair=True)
                 self.assertTrue(r['unverified']);self.assertFalse(r['saved']);self.assertEqual(p.read_bytes(),before)
