@@ -1,0 +1,6 @@
+/* Existing dashboard visual language, only new navigation and quick actions. */
+.rd-lab-link{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;text-decoration:none!important;background:#2b65da!important;color:#fff!important;border-color:#4b80ec!important;font-weight:800}
+.rd-lab-link span{font-size:.9em}.rd-quick-actions{max-width:1400px;margin:0 auto;display:flex;align-items:center;gap:7px;padding:0 1.5rem .65rem; flex-wrap:wrap}
+.rd-quick-actions .rd-btn{text-decoration:none;white-space:nowrap}.rd-quick-actions #lab-filter-count{font-size:.75rem;color:var(--text2);margin-left:auto}
+.card:focus-visible,.rd-btn:focus-visible,.rd-quick-actions a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+@media(max-width:650px){.rd-quick-actions{padding:0 .75rem .5rem}.rd-quick-actions #lab-filter-count{margin-left:0}.rd-lab-link{font-size:.78rem}.rd-quick-actions .rd-btn{min-height:32px}}
