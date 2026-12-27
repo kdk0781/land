@@ -15,6 +15,7 @@ on:
       - fetch_data.py
       - recovery_journal.py
       - recovery_backup.py
+      - smart_validation.py
       - update_all.py
       - districts.json
       - '.github/workflows/data_pipeline.yml'
@@ -124,7 +125,7 @@ jobs:
         run: python update_all.py
       - name: Validate source and optional unit tests
         run: |
-          python -m py_compile fetch_data.py update_all.py recovery_journal.py recovery_backup.py
+          python -m py_compile fetch_data.py update_all.py recovery_journal.py recovery_backup.py smart_validation.py
           node --check js/script.js
           if [[ -d tests ]]; then
             python -m unittest discover -s tests -v
@@ -132,6 +133,7 @@ jobs:
             echo "::notice::Optional Python test file not installed; source and monthly data validation still run."
           fi
           if [[ -f tests/test_signal.cjs ]]; then node tests/test_signal.cjs; fi
+          if [[ -f tests/test_region_views.cjs ]]; then node tests/test_region_views.cjs; fi
           if [[ -f tests/test_suite.cjs ]]; then node tests/test_suite.cjs; fi
           if [[ -f tests/test_lab.cjs ]]; then node tests/test_lab.cjs; fi
           if [[ -f tests/test_frontend.cjs ]]; then
@@ -191,6 +193,16 @@ jobs:
               print(f"- 잔여 매매 지역·월: {r.get('pendingTrade', '미확인')}")
               print(f"- 잔여 전세 지역·월: {r.get('pendingRent', '미확인')}")
               print(f"- API 요청 수: 매매 {s.get('calls', {}).get('trade', 0)} / 전세 {s.get('calls', {}).get('rent', 0)}")
+              for item in s.get('results', []):
+                  v = item.get('validation')
+                  if v:
+                      print(f"### SMART VALIDATION {item['month']}: {v['state']}")
+                      print(f"- 독립 검증: {v['verifiedDistricts']}/{v['requiredDistricts']} 지역 / {v['reason']}")
+                      print('| 시·도 | 기존 거래 기록 | API 거래 기록 | 차이 |')
+                      print('|---|---:|---:|---:|')
+                      for c in v['comparison']:
+                          if c['legacy'] or c['suspicious']:
+                              print(f"| {c['province']} | {c['legacy']} | {c['candidate']} | {c['delta']} |")
               if r.get('months'):
                   print('| 계약월 | 매매 미해결 | 전세 미해결 |')
                   print('|---|---:|---:|')
@@ -214,7 +226,7 @@ jobs:
             python update_all.py
             git add -- data manifest.json
             if [[ -d recovery_journal ]]; then find recovery_journal -type f -name '*.tmp' -delete; fi
-            for dir in recovery_stage recovery_journal recovery_state; do
+            for dir in recovery_stage recovery_journal recovery_state recovery_validation recovery_archive; do
               if [[ -d "$dir" ]] || [[ -n "$(git ls-files "$dir")" ]]; then
                 git add -A -- "$dir"
               fi
