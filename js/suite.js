@@ -9,12 +9,22 @@ const validCount=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max;
 function summarize(manifest,start,current){
  if(!validMonth(start)||!validMonth(current)||current<start||!Array.isArray(manifest?.months))return null;
  const entries=new Map(manifest.months.map(m=>[m.month,m]));
- const result={start,end:current,months:0,expected:0,trade:0,rent:0,unknownTrade:[],unknownRent:[],unknownMonth:[],legacyRent:[]};
+ const result={start,end:current,months:0,expected:0,trade:0,rent:0,unknownTrade:[],unknownRent:[],unknownMonth:[],legacyRent:[],unpublished:[],stagedTrade:0,stagedRent:0,unverifiedExpected:0,unknownDenominator:0};
  for(let month=start;month<=current;month=nextMonth(month)){
    result.months++;
    const m=entries.get(month),c=m?.coverage;
    if(m?.source!=='molit'||!c||!Number.isInteger(c.expected)||c.expected<=0){
-     result.unknownMonth.push(month);result.unknownTrade.push(month);result.unknownRent.push(month);continue
+     result.unknownMonth.push(month);result.unknownTrade.push(month);result.unknownRent.push(month);
+     const n=m?.targetDistricts??m?.recoveryProgress?.expected;
+     if(Number.isInteger(n)&&n>0){
+       result.unverifiedExpected+=n;
+       const p=m?.recoveryProgress;
+       if(p?.expected===n&&validCount(p.fresh,n)&&validCount(p.rentFresh,n)){
+         result.stagedTrade+=p.fresh;result.stagedRent+=p.rentFresh;
+       }
+     }else result.unknownDenominator++;
+     if(m?.source==='legacy')result.unpublished.push(month);
+     continue
    }
    const n=c.expected;result.expected+=n;
    if([c.fresh,c.available,c.failed].every(x=>validCount(x,n))){
@@ -30,6 +40,9 @@ function summarize(manifest,start,current){
  }
  result.tradePct=result.expected&&!result.unknownTrade.length?result.trade/result.expected*100:null;
  result.rentPct=result.expected&&!result.unknownRent.length?result.rent/result.expected*100:null;
+ result.fullExpected=result.unknownDenominator?null:result.expected+result.unverifiedExpected;
+ result.verifiedTradePct=result.fullExpected&&!result.unknownTrade.some(m=>!result.unknownMonth.includes(m))?result.trade/result.fullExpected*100:null;
+ result.verifiedRentPct=result.fullExpected&&!result.unknownRent.some(m=>!result.unknownMonth.includes(m))?result.rent/result.fullExpected*100:null;
  return result;
 }
 if(typeof module==='object'&&module.exports){module.exports={summarize,monthLabel};return}
@@ -55,15 +68,17 @@ function renderAudit(){
  // same in-memory manifest avoids introducing extra requests or stale caches.
  if(typeof manifest==='undefined'||!manifest)return;
  const current=Number(new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit'}).format(new Date()).replace('-',''));
- const r=summarize(manifest,202605,current);
+ const r=summarize(manifest,202504,current);
  if(!r){host.hidden=true;return}
  const num=v=>v.toLocaleString('ko-KR'),pct=v=>v===null?'미확인':v===100?'100%':(Math.floor(v*100)/100).toFixed(2)+'%';
- function card(label,p,ok,unknown){
+ function card(label,p,ok,unknown,verified,staged){
   const known=p!==null,complete=p===100;
-  return '<div class="rd-audit-card"><small>'+label+'</small><strong class="'+(complete?'is-complete':'is-partial')+'">'+pct(p)+'</strong><div class="rd-audit-bar" aria-hidden="true"><i style="width:'+(known?p:0)+'%"></i></div><p>'+(known?'성공 '+num(ok)+' / '+num(r.expected)+' · 미해결 '+num(r.expected-ok):'수집 범위 미확인 '+unknown.length+'개월')+'</p></div>';
+  const display=known?p:verified;
+  const total=known?r.expected:r.fullExpected;
+  return '<div class="rd-audit-card"><small>'+label+'</small><strong class="'+(complete?'is-complete':'is-partial')+'">'+pct(display)+'</strong><div class="rd-audit-bar" aria-hidden="true"><i style="width:'+(display??0)+'%"></i></div><p>'+(total!=null?'공개 확인 '+num(ok)+' / '+num(total)+'개 지역·월': '공개 확인 '+num(ok)+'개 지역·월')+'</p><p>'+(known?'남은 수집 '+num(r.expected-ok)+'건': '전체 확인 대기 '+unknown.length+'개월'+(staged?' · 별도 수집 완료 '+num(staged)+'건':''))+'</p></div>';
  }
- host.innerHTML=card('매매 지역 수집률',r.tradePct,r.trade,r.unknownTrade)+card('전세 지역 수집률',r.rentPct,r.rent,r.unknownRent)+
- '<p class="rd-audit-meta">'+monthLabel(r.start)+' ~ '+monthLabel(r.end)+' · '+r.months+'개월 · 월·지역별 API 수집 메타데이터 기준. '+(r.legacyRent.length?'이전 형식 전세는 보유 수 및 실패 수 기준. ':'')+(r.unknownMonth.length?'미확인 월 '+r.unknownMonth.map(monthLabel).join(', ')+'. ':'')+'개별 거래의 신고 완전성을 의미하지 않습니다.</p>';
+ host.innerHTML=card('전국 매매 수집률',r.tradePct,r.trade,r.unknownTrade,r.verifiedTradePct,r.stagedTrade)+card('전국 전세 수집률',r.rentPct,r.rent,r.unknownRent,r.verifiedRentPct,r.stagedRent)+
+ '<p class="rd-audit-meta">'+monthLabel(r.start)+' ~ '+monthLabel(r.end)+' · 전체 '+r.months+'개월'+(r.unpublished.length?' · 과거 전국 자료 교체 대기 '+r.unpublished.length+'개월. 해당 월은 매매·전세 모두 완료 후 공개합니다.':'')+'<br>수집률은 월별 대상 지역의 자료 확보 여부입니다. 아직 신고되지 않은 거래까지 포함한다는 뜻은 아닙니다.'+(r.legacyRent.length?' 일부 이전 월의 전세는 수집 성공 기록 기준입니다.':'')+'</p>';
  host.hidden=false;
 }
 function init(){

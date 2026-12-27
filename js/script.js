@@ -72,10 +72,10 @@ function updateLiveStatus(extra=lastScopeWarning){
  const overdue=latest.month<kstMonth()||!latest.fetchedAt||Date.now()-Date.parse(latest.fetchedAt)>3*3600e3;
  const c=latest.coverage,attempt=manifest.collection;
  const fmt=t=>t?new Date(t).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'미확인';
- const coverage=c?' · 최신월 지역 '+c.fresh+'/'+c.expected+' (보유 '+c.available+') · 전세 '+c.rentAvailable+'/'+c.expected:'';
+ const coverage=c?' · 이번 달 매매 수집 지역 '+c.fresh+'/'+c.expected+' (보유 '+c.available+') · 전세 '+c.rentAvailable+'/'+c.expected:'';
  const failure=attempt&&attempt.state!=='ok'?' · 최근 수집 '+(attempt.state==='failed'?'실패':'부분 성공'):'';
  const warn=overdue||!!failure||!!extra||(c&&(c.fresh<c.expected||c.rentAvailable<c.expected));
- setStatus('최신 계약 '+latestDate+' · API 수집 '+fmt(latest.fetchedAt)+coverage+failure+(overdue?' · 최신월 갱신 대기':'')+(extra?' · '+extra:''),!!warn);
+ setStatus('최신 공개 계약일 '+latestDate+' · 데이터 수집 '+fmt(latest.fetchedAt)+coverage+failure+(overdue?' · 최신월 갱신 대기':'')+(extra?' · '+extra:''),!!warn);
  const el=g('live-status');if(el)el.textContent='1시간 수집 예정 · 2분마다 공개자료 확인 · 마지막 확인 '+(lastManifestCheck?new Date(lastManifestCheck).toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul'}):'—')+' · 최근 수집 시도 '+fmt(attempt?.attemptedAt);
 }
 function decode(r,source,firstSeen=null){
@@ -115,7 +115,7 @@ async function loadPeriod(){
   allRows=loaded;scopeLoadFailed=errors.length>0;loading=false;g('export-csv').disabled=false;hideLoader();
   const gaps=monthIdx(to)-monthIdx(from)+1-selected.length;
   const legacy=selected.filter(m=>m.source==='legacy').length;
-  updateLiveStatus([errors.length?'로드 실패 (기존 자료가 있으면 유지) '+errors.join(', '):'',gaps?'미수집 '+gaps+'개월':'',legacy?'과거 자료 '+legacy+'개월 (해제 미확인)':''].filter(Boolean).join(' · '));
+  updateLiveStatus([errors.length?'자료 불러오기 실패 (기존 자료 유지) '+errors.join(', '):'',gaps?'미수집 '+gaps+'개월':'',legacy?'과거 자료 '+legacy+'개월 (해제 미확인)':''].filter(Boolean).join(' · '));
   g('total-count').textContent=allRows.length.toLocaleString();
   syncRegions();applyFilter();updateStickyOffsets();
  }catch(e){if(token===loadToken){loading=false;scopeLoadFailed=true;hideLoader();setStatus('로드 실패: '+e.message,true)}}
@@ -151,7 +151,7 @@ function applyFilter(){
  scopeRows=allRows.filter(d=>(s==='all'||d.sido===s)&&(q==='all'||d.sg===q)&&(dong==='all'||d.dong===dong)&&(!search||d.apt.toLowerCase().includes(search))&&(area==='all'||(area==='small'?d.area<60:area==='mid'?d.area>=60&&d.area<=85:d.area>85)));
  const active=scopeRows.filter(d=>d.cancel!==true),cancel=scopeRows.filter(d=>d.cancel===true),unknown=scopeRows.filter(d=>d.cancel===null).length;
  const changes=momentum(active),high=changes.filter(d=>d.change>0),drop=changes.filter(d=>d.change<=-5);
- stats(active);g('market-insights').innerHTML=[['유효·미확인 거래',active.length.toLocaleString()+'건'],['새로 확인된 거래',active.filter(d=>d.firstSeen).length.toLocaleString()+'건'],['기간 최고 경신',high.length.toLocaleString()+'건'],['이전 최고 대비 -5%↓',drop.length.toLocaleString()+'건'],['확인된 계약 해제',cancel.length.toLocaleString()+'건']].map(([a,b])=>'<div class="insight-cell"><small>'+a+'</small><strong>'+b+'</strong></div>').join('')+'<div class="insight-note">선택 계약기간·지역 기준. 최고 경신은 같은 지역·단지명·전용면적의 이전 계약일 가격 비교(직거래 제외)이며 역대 신고가가 아닙니다. 새로 확인은 최초 수집 이후 RealDash가 추가 확인한 날짜(신고일 아님). 해제 미확인 '+unknown.toLocaleString()+'건은 기존 자료로 함께 집계됩니다.</div>';
+ stats(active);g('market-insights').innerHTML=[['해제 거래 제외',active.length.toLocaleString()+'건'],['새로 확인된 거래',active.filter(d=>d.firstSeen).length.toLocaleString()+'건'],['기간 내 최고가 경신',high.length.toLocaleString()+'건'],['이전 최고가 대비 5% 이상 하락',drop.length.toLocaleString()+'건'],['확인된 계약 해제',cancel.length.toLocaleString()+'건']].map(([a,b])=>'<div class="insight-cell"><small>'+a+'</small><strong>'+b+'</strong></div>').join('')+'<div class="insight-note">선택 계약기간·지역 기준. 최고 경신은 같은 지역·단지명·전용면적의 이전 계약일 가격 비교(직거래 제외)이며 역대 신고가가 아닙니다. 새로 확인은 최초 수집 이후 RealDash가 추가 확인한 날짜(신고일 아님). 해제 미확인 '+unknown.toLocaleString()+'건은 기존 자료로 함께 집계됩니다.</div>';
  const panel=g('analysis-panel');panel.hidden=true;g('card-grid').hidden=false;
  if(mode==='latest')filteredRows=active.sort(daySort);
  else if(mode==='new_seen')filteredRows=active.filter(d=>d.firstSeen).sort((a,b)=>b.firstSeen-a.firstSeen||daySort(a,b));
@@ -193,7 +193,7 @@ function bar(val,max){return '<div class="rd-bar"><i style="width:'+Math.max(0,M
 function renderTrend(rows){
  const m=[...groupBy(rows,d=>d.ym)].sort((a,b)=>a[0]-b[0]),max=Math.max(1,...m.map(x=>x[1].length));
  let prev=null;const body=m.map(([ym,a])=>{const med=median(a.map(d=>d.price)),delta=prev>0?((med/prev-1)*100).toFixed(1)+'%':'—';prev=med;return '<tr><td>'+ymText(ym)+'</td><td>'+a.length.toLocaleString()+'</td><td>'+bar(a.length,max)+'</td><td>'+money(med)+'</td><td>'+delta+'</td></tr>'}).join('');
- g('analysis-panel').innerHTML='<h2>월별 시장 동향</h2><p>유효·미확인 거래 기준. 표본 구성 변화로 중위가는 가격지수와 다릅니다. 수집되지 않은 월은 표시하지 않습니다.</p>'+table(['계약월','거래량','거래량 비교','중위가','직전 표시월 대비'],body)
+ g('analysis-panel').innerHTML='<h2>월별 시장 동향</h2><p>해제 거래 제외 기준. 표본 구성 변화로 중위가는 가격지수와 다릅니다. 수집되지 않은 월은 표시하지 않습니다.</p>'+table(['계약월','거래량','거래량 비교','중위가','직전 표시월 대비'],body)
 }
 function renderRegion(rows){
  const key=g('sido-select').value==='all'?d=>d.sido:g('gu-select').value==='all'?d=>d.sg:d=>d.dong;
@@ -203,7 +203,7 @@ function renderRegion(rows){
 }
 function renderWatch(rows){
  const win=watch.slice(0,4),group=groupBy(rows,compound),months=[...new Set(rows.map(d=>d.ym))].sort((a,b)=>a-b);
- let html='<h2>관심 단지 · 최대 4개 비교</h2><p>거래 카드의 이력 창에서 관심 단지를 저장하세요. 첫 4개를 비교하며 필터·기간 내 유효·미확인 거래만 표시합니다.</p>';
+ let html='<h2>관심 단지 · 최대 4개 비교</h2><p>거래 카드의 이력 창에서 관심 단지를 저장하세요. 첫 4개를 비교하며 필터·기간 내 해제 거래 제외만 표시합니다.</p>';
  if(!watch.length)html+='<div class="rd-empty">저장한 단지가 없습니다.</div>';
  else{
   html+='<div class="rd-history-tools">'+watch.map((k,i)=>'<button class="rd-btn" data-remove="'+i+'">'+esc(k.split('|').at(-1))+' ×</button>').join('')+'</div>';
