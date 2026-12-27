@@ -20,16 +20,16 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: 'check-api=인증 / fast=이번달 매매 / collect=최근 수집 / backfill=정밀수집·복구 / deploy=기존자료 배포'
+        description: 'check-api=인증 / fast=이번달 매매 / collect=최근 수집 / backfill=기간 복구 / repair=누락 지역만 복구 / deploy=기존자료 배포'
         type: choice
-        options: [check-api, fast, collect, backfill, deploy]
+        options: [check-api, fast, collect, backfill, repair, deploy]
         default: collect
       from_month:
         description: '복구 시작 YYYYMM (비워두면 자동)'
         type: string
         required: false
       to_month:
-        description: '복구 종료 YYYYMM (최대 3개월)'
+        description: '복구 종료 YYYYMM (repair/backfill은 전체 기간 가능)'
         type: string
         required: false
 concurrency:
@@ -101,11 +101,12 @@ jobs:
         run: |
           python -m py_compile fetch_data.py update_all.py
           node --check js/script.js
-          if [[ -f tests/test_pipeline.py ]]; then
+          if [[ -d tests ]]; then
             python -m unittest discover -s tests -v
           else
             echo "::notice::Optional Python test file not installed; source and monthly data validation still run."
           fi
+          if [[ -f tests/test_signal.cjs ]]; then node tests/test_signal.cjs; fi
           if [[ -f tests/test_frontend.cjs ]]; then
             node tests/test_frontend.cjs
           else
@@ -114,7 +115,7 @@ jobs:
       - name: Collect latest snapshots (preserve independently successful months)
         id: collect
         continue-on-error: true
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.operation == 'collect' || inputs.operation == 'fast' || inputs.operation == 'backfill'))
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.operation == 'collect' || inputs.operation == 'fast' || inputs.operation == 'backfill' || inputs.operation == 'repair'))
         env:
           MOLIT_SERVICE_KEY: ${{ secrets.MOLIT_SERVICE_KEY }}
           FROM_MONTH: ${{ inputs.from_month }}
@@ -124,7 +125,9 @@ jobs:
         run: |
           mode=manual
           if [[ "$SCHEDULE_EXPR" == '17 * * * *' || "$OPERATION" == fast ]]; then mode=fast; fi
-          if [[ "$SCHEDULE_EXPR" == '43 18 * * *' || "$OPERATION" == backfill ]]; then mode=daily; fi
+          if [[ "$SCHEDULE_EXPR" == '43 18 * * *' ]]; then mode=daily; fi
+          if [[ "$OPERATION" == backfill ]]; then mode=backfill; fi
+          if [[ "$OPERATION" == repair ]]; then mode=repair; fi
           args=(--mode "$mode")
           if [[ -n "$FROM_MONTH" ]]; then args+=(--from-month "$FROM_MONTH"); fi
           if [[ -n "$TO_MONTH" ]]; then args+=(--to-month "$TO_MONTH"); fi
