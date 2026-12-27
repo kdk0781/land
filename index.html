@@ -2,15 +2,13 @@
 <html lang="ko">
 <head>
     <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#0d1117">
     <title>RealDash — 아파트 실거래 분석</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.0/papaparse.min.js"></script>
-    <link rel="stylesheet" href="css/style.css">
-    <script src="js/script.js" defer></script>
+    <link rel="stylesheet" href="css/style.css?v=2.0">
+    <script src="js/script.js?v=2.0" defer></script>
 	<script>
-        const savedTheme = localStorage.getItem('theme');
+        let savedTheme; try { savedTheme = localStorage.getItem('theme'); } catch {}
         if (savedTheme === 'dark' || (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
             document.documentElement.setAttribute('data-theme', 'dark');
         } else {
@@ -25,7 +23,7 @@
     <div class="loader-spinner"></div>
     <div class="loader-bar"><div class="loader-bar-fill"></div></div>
     <p class="loader-text">데이터 로드 중...</p>
-    <p class="loader-hint">trade_seoul.json 등 JSON 파일이 필요합니다</p>
+    <p class="loader-hint">월별 실거래 파일과 데이터 상태를 확인합니다</p>
 </div>
 
 <!-- 헤더 -->
@@ -39,14 +37,21 @@
 			<div class="header-right">
                 <div class="data-count"><span id="total-count">0</span> 건</div>
                 <button id="theme-toggle" class="refresh-btn" title="테마 변경">🌙</button>
-                <button class="refresh-btn" onclick="location.reload()" title="새로고침">↻</button>
+                <button class="refresh-btn" id="manual-calc" title="직접 계산기">계산</button><button class="refresh-btn" onclick="location.reload()" title="새로고침">↻</button>
             </div>
         </div>
-        <div class="tab-bar">
+        <div class="status-line" id="data-status" role="status">데이터 상태 확인 중</div>
+        <div class="tab-bar" aria-label="분석 메뉴">
             <button class="tab-btn active" data-mode="latest"><span>⚡</span> 최신 거래</button>
             <button class="tab-btn" data-mode="volume"><span>🔥</span> 거래량</button>
             <button class="tab-btn" data-mode="top_price"><span>👑</span> 최고가</button>
             <button class="tab-btn" data-mode="gap_invest"><span>🎯</span> 갭투자</button>
+            <button class="tab-btn" data-mode="high"><span>↗</span> 기간 신고가</button>
+            <button class="tab-btn" data-mode="drop"><span>↘</span> 최고 대비 하락</button>
+            <button class="tab-btn" data-mode="cancel"><span>⊘</span> 해제 거래</button>
+            <button class="tab-btn" data-mode="trend"><span>▥</span> 시장 동향</button>
+            <button class="tab-btn" data-mode="region"><span>▦</span> 지역 히트맵</button>
+            <button class="tab-btn" data-mode="watch"><span>☆</span> 관심·비교</button>
         </div>
     </div>
 </header>
@@ -70,7 +75,7 @@
                     <input type="month" id="date-to" class="date-input">
                 </div>
             </div>
-            <span id="date-error" class="date-error"></span>
+            <div class="rd-tools"><button id="reset-date" class="rd-btn">최근 3개월</button><button id="export-csv" class="rd-btn">CSV 저장</button></div><span id="date-error" class="date-error" role="status"></span>
         </div>
     </div>
 </div>
@@ -81,13 +86,19 @@
         <select id="sido-select" class="f-select"><option value="all">전체 시/도</option></select>
         <select id="gu-select"   class="f-select" disabled><option value="all">전체 구</option></select>
         <select id="dong-select" class="f-select" disabled><option value="all">전체 동</option></select>
-        <input type="search" id="search-input" placeholder="🔍 아파트명 검색" class="f-input">
+        <input type="search" id="search-input" placeholder="🔍 아파트명 검색" class="f-input" aria-label="아파트명 검색">
+        <select id="area-select" class="f-select" aria-label="면적 필터"><option value="all">전체 면적</option><option value="small">60㎡ 미만</option><option value="mid">60~85㎡</option><option value="large">85㎡ 초과</option></select>
     </div>
 </div>
 
 <!-- 카드 그리드 -->
 <main class="main-wrap">
+    <div id="market-insights" class="insight-panel" aria-live="polite"></div>
+    <div id="analysis-panel" class="analysis-panel" hidden></div>
     <div class="card-grid" id="card-grid"></div>
+    <button id="more-btn" class="rd-btn more-btn" hidden>더 보기</button>
+    <footer class="rd-footer">국토교통부 실거래가 공개자료 · 계약일 기준 · 취소 확인은 수집 시점 기준
+    <a href="https://www.data.go.kr/data/15126468/openapi.do" target="_blank" rel="noopener">매매 출처</a> · <a href="https://www.data.go.kr/data/15126474/openapi.do" target="_blank" rel="noopener">전월세 출처</a> · <a href="https://rt.molit.go.kr/" target="_blank" rel="noopener">공식 조회</a></footer>
 </main>
 
 <!-- 맨 위로 버튼 -->
@@ -137,26 +148,13 @@
 
         <div class="modal-body">
 
-            <!-- 생애최초 토글 -->
-            <div class="toggle-box">
-                <div class="toggle-info">
-                    <div class="toggle-title">🏠 생애최초 주택구입</div>
-                    <div class="toggle-desc">규제 무관 LTV 70% · 취득세 최대 200만원 감면</div>
-                </div>
-                <label class="toggle-switch">
-                    <input type="checkbox" id="calc-first-home">
-                    <div class="toggle-track"></div>
-                    <div class="toggle-thumb"></div>
-                </label>
-            </div>
-
             <!-- 매매 가격 + 규제 뱃지 -->
             <div class="form-group">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.35rem">
                     <label class="form-label">매매 가격 (만원)</label>
                     <span id="modal-reg-badge" class="reg-badge-modal free"></span>
                 </div>
-                <input type="number" id="calc-price" class="form-input readonly" readonly>
+                <input type="number" id="calc-price" class="form-input" min="0">
             </div>
 
             <!-- ── 대출한도 패널 ── -->
@@ -170,76 +168,48 @@
                         <label class="form-label">기본 금리 (%)</label>
                         <input type="number" id="calc-base-rate" value="4.0" step="0.1" class="form-input">
                     </div>
-                    <div>
-                        <label class="form-label">스트레스 DSR</label>
-                        <select id="calc-stress" class="form-select">
-                            <option value="1.15">주기형 (1.15%)</option>
-                            <option value="1.50">혼합형 (1.50%)</option>
-                            <option value="2.87">변동형 (2.87%)</option>
-                        </select>
-                    </div>
+                    <div><label class="form-label">스트레스 금리 가정 (%p)</label><input type="number" id="calc-stress" class="form-input" value="1.5" min="0" step="0.1"></div>
                 </div>
-                <div class="result-box">
-                    <div class="result-label">대출 한도 추정 (30년 원리금균등)</div>
-                    <div class="result-value" id="calc-result">0원</div>
-                    <div class="result-cash"  id="calc-cash">필요 자본금: 0원</div>
+                <div class="form-grid">
+                    <div><label class="form-label">LTV 가정 (%)</label><input id="calc-ltv" type="number" class="form-input" value="40" min="0" max="100"></div>
+                    <div><label class="form-label">DSR 가정 (%)</label><input id="calc-dsr" type="number" class="form-input" value="40" min="0" max="100"></div>
+                    <div><label class="form-label">기간 (년)</label><input id="calc-years" type="number" class="form-input" value="30" min="1" max="50"></div>
+                    <div><label class="form-label">기존 연간 원리금 (만원)</label><input id="calc-debt" type="number" class="form-input" value="0" min="0"></div>
+                    <div><label class="form-label">추가 한도 (만원, 0=미적용)</label><input id="calc-cap" type="number" class="form-input" value="0" min="0"></div>
                 </div>
-                <div class="notice-box" style="margin-top:.875rem">
-                    <div class="notice-title">⚠ 대출 산정 기준</div>
-                    <ul class="notice-list">
-                        <li>투기과열지구 무주택자 <strong>LTV 40%</strong> · 생애최초 <strong>LTV 70%</strong> (규제 무관)</li>
-                        <li>비규제지역 <strong>LTV 70%</strong></li>
-                        <li>DSR 40% 기준, 타 금융권 부채 미포함 참고 수치입니다.</li>
-                        <li>기존 신용대출 등 부채가 있으면 <strong>한도가 크게 축소</strong>됩니다.</li>
-						<li>본 계산기는 매매가 기준으로 계산된 한도이며 <strong>KB시세 확인 필수요망</strong></li>
-                    </ul>
-                </div>
+                <div class="result-box"><div class="result-label">가정 입력 기준 대출 한도 추정</div><div class="result-value" id="calc-result">—</div><div class="result-cash" id="calc-cash">—</div><div class="result-cash" id="calc-payment">—</div></div>
+                <div class="notice-box">입력한 가정을 적용한 참고 계산입니다. 실제 대출 가능 여부와 규제·은행 심사·KB 시세는 금융기관에서 확인하세요.</div>
             </div>
 
             <!-- ── 취득세 패널 ── -->
             <div id="panel-tax" class="modal-panel hidden">
-                <div class="form-group">
-                    <label class="form-label">취득 후 보유 주택 수</label>
-                    <select id="calc-house-count" class="form-select">
-                        <option value="1">1주택</option>
-                        <option value="2">2주택</option>
-                        <option value="3">3주택 이상</option>
-                    </select>
+                <div class="form-grid">
+                  <div><label class="form-label">취득세율 가정 (%)</label><input id="calc-tax-rate" type="number" class="form-input" value="1" min="0" max="100" step=".01"></div>
+                  <div><label class="form-label">지방교육세율 (매매가 대비 %)</label><input id="calc-edu-rate" type="number" class="form-input" value=".1" min="0" step=".01"></div>
+                  <div><label class="form-label">농어촌특별세율 (%)</label><input id="calc-special-rate" type="number" class="form-input" value="0" min="0" step=".01"></div>
+                  <div><label class="form-label">감면액 가정 (만원)</label><input id="calc-discount" type="number" class="form-input" value="0" min="0"></div>
                 </div>
                 <div class="calc-box">
                     <div class="calc-row"><span class="calc-row-label">취득세</span><span class="calc-row-value" id="tax-acquisition">—</span></div>
-                    <div class="calc-row"><span class="calc-row-label">지방교육세 (10%)</span><span class="calc-row-value" id="tax-edu">—</span></div>
+                    <div class="calc-row"><span class="calc-row-label">지방교육세</span><span class="calc-row-value" id="tax-edu">—</span></div>
                     <div class="calc-row"><span class="calc-row-label">농어촌특별세</span><span class="calc-row-value" id="tax-special">—</span></div>
-                    <div class="calc-row discount"><span class="calc-row-label">생애최초 감면</span><span class="calc-row-value" id="tax-discount" style="color:var(--green)">-</span></div>
+                    <div class="calc-row discount"><span class="calc-row-label">감면액</span><span class="calc-row-value" id="tax-discount" style="color:var(--green)">-</span></div>
                     <div class="calc-row total"><span class="calc-row-label">합계</span><span class="calc-row-value" id="tax-total">—</span></div>
                 </div>
                 <div style="text-align:center;font-size:.67rem;font-weight:700;color:var(--text3);margin-top:.5rem" id="tax-rate-note"></div>
-                <div class="notice-box" style="margin-top:.75rem">
-                    <div class="notice-title">취득세율 기준</div>
-                    <ul class="notice-list">
-                        <li>1주택: 6억↓ 1% / 6~9억 2% / 9억↑ 3%</li>
-                        <li>조정지역 2주택 <strong>8%</strong>, 3주택↑ <strong>12%</strong></li>
-                        <li>생애최초: 취득세 <strong>최대 200만원 감면</strong></li>
-                    </ul>
-                </div>
+                <div class="notice-box">세율과 감면은 사용자가 입력한 가정입니다. 주택 수·면적·지역·취득일 등에 따라 달라지므로 위택스 또는 관할 지자체에서 확인하세요.</div>
             </div>
 
             <!-- ── 중개수수료 패널 ── -->
             <div id="panel-fee" class="modal-panel hidden">
+                <div class="form-grid"><div><label class="form-label">요율 가정 (%)</label><input id="calc-fee-rate" class="form-input" type="number" value=".4" min="0" step=".01"></div><div><label class="form-label">한도(만원, 0=미적용)</label><input id="calc-fee-cap" class="form-input" type="number" value="0" min="0"></div><div><label class="form-label">VAT 가정 (%)</label><input id="calc-vat" class="form-input" type="number" value="10" min="0" step=".1"></div></div>
                 <div class="calc-box">
                     <div class="calc-row"><span class="calc-row-label">적용 요율</span><span class="calc-row-value" id="fee-rate">—</span></div>
                     <div class="calc-row"><span class="calc-row-label">중개수수료</span><span class="calc-row-value" id="fee-amount">—</span></div>
-                    <div class="calc-row"><span class="calc-row-label">부가가치세 (10%)</span><span class="calc-row-value" id="fee-vat">—</span></div>
-                    <div class="calc-row total"><span class="calc-row-label">최대 합계 (VAT 포함)</span><span class="calc-row-value" id="fee-total" style="color:var(--green)">—</span></div>
+                    <div class="calc-row"><span class="calc-row-label">부가가치세</span><span class="calc-row-value" id="fee-vat">—</span></div>
+                    <div class="calc-row total"><span class="calc-row-label">합계 (VAT 포함)</span><span class="calc-row-value" id="fee-total" style="color:var(--green)">—</span></div>
                 </div>
-                <div class="notice-box" style="margin-top:.75rem">
-                    <div class="notice-title">매매 중개수수료 기준</div>
-                    <ul class="notice-list">
-                        <li>5000만원 미만: <strong>0.6%</strong> (최대 25만원)</li>
-                        <li>5000만~2억: <strong>0.5%</strong> (최대 80만원)</li>
-                        <li>2억~9억: <strong>0.4%</strong> / 9억~12억: <strong>0.5%</strong> / 12억~15억: <strong>0.6%</strong> / 15억↑: <strong>0.7%</strong></li>
-                    </ul>
-                </div>
+                <div class="notice-box">실제 요율·상한·부가세는 지역 조례와 중개계약 및 사업자 유형에 따라 확인해야 합니다.</div>
             </div>
 
         </div><!-- /modal-body -->
