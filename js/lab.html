@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1421"><title>RealDash | 실거래 분석실</title>
+<link rel="stylesheet" href="../css/lab.css?v=2.4">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch{}</script>
+<script src="lab-core.js?v=2.4" defer></script><script src="lab-ui.js?v=2.4" defer></script>
+</head>
+<body>
+<header class="shell"><div class="head">
+<a class="brand" href="../index.html"><span class="logo">R</span><span><b>RealDash</b><small>실거래 분석실</small></span></a>
+<nav aria-label="서비스 메뉴"><a href="../index.html">시세표</a><a href="signal.html">LAND SIGNAL</a><a class="active" aria-current="page" href="lab.html">분석실</a></nav>
+<button id="theme" class="icon-btn" aria-label="테마 변경">☾</button>
+</div></header>
+<main>
+<div class="page-head"><div><h1>실거래 분석실</h1><p class="muted">지역·단지·면적별 실거래를 비교하고 가격 분포를 확인하세요.</p></div><div class="actions"><button id="refresh">데이터 갱신</button><button id="share">조회 조건 공유</button></div></div>
+<div class="status" id="status" role="status" aria-live="polite">공개 데이터 목록 확인 중…</div>
+<section class="panel filter-panel" aria-label="분석 조건">
+<div class="section-head"><h2>조회 조건</h2><button id="reset" class="ghost">초기화</button></div>
+<form id="filter-form">
+<div class="filters primary-filters">
+<label>시작월<input id="from" type="month" required></label><label>종료월<input id="to" type="month" required></label>
+<div class="period"><span>빠른 기간</span><div class="seg" aria-label="빠른 기간"><button type="button" data-period="3">3개월</button><button type="button" data-period="6">6개월</button><button type="button" data-period="12">12개월</button></div></div>
+<label>시·도<select id="sido"><option value="">전국</option></select></label><label>시·군·구<select id="gu"><option value="">전체</option></select></label><label>동<select id="dong"><option value="">전체</option></select></label>
+<label class="search-label">아파트명<input id="q" type="search" list="apt-suggestions" placeholder="단지명 검색" maxlength="80"><datalist id="apt-suggestions"></datalist></label>
+<label>전용면적<select id="area"><option value="all">전체</option><option value="small">60㎡ 미만</option><option value="mid">60~85㎡</option><option value="large">85㎡ 초과</option></select></label>
+</div>
+<details id="advanced"><summary>가격대 및 거래 유형</summary><div class="filters advanced-filters">
+<label>정확한 전용면적 (㎡)<input id="exact" type="number" min="0.01" step=".01" placeholder="예: 84.95"></label><label>최소 매매가 (억원)<input id="min" type="number" min="0" step=".1" placeholder="제한 없음"></label><label>최대 매매가 (억원)<input id="max" type="number" min="0" step=".1" placeholder="제한 없음"></label>
+<label class="check"><input type="checkbox" id="unknown" checked> 해제 미확인 기존 자료 포함</label><label class="check"><input type="checkbox" id="broker"> 직거래 제외</label><label class="check"><input type="checkbox" id="watchOnly"> 관심 단지만</label></div></details>
+<div class="filter-foot"><div id="filter-note" class="muted"></div><button id="apply" class="primary" type="submit">분석 적용</button></div>
+</form></section>
+<div id="error" class="error-note" role="alert" hidden></div>
+<div id="results" hidden>
+<section class="kpis" id="kpis" aria-label="핵심 통계"></section>
+<div class="chart-grid">
+<section class="panel"><div class="section-head"><div><h2>월별 매매 중위가</h2><p class="muted">선택 조건 거래의 중간값 · 가격지수 아님</p></div></div><div id="trend-chart"></div></section>
+<section class="panel"><div class="section-head"><div><h2>거래 가격 분포</h2><p class="muted">매매가 구간별 관측 건수</p></div></div><div id="distribution"></div></section>
+</div>
+<section class="panel"><div class="section-head"><div><h2>월별 상세 내역</h2><p class="muted">완료된 월·지역 수집이 확인되고 각각 5건 이상인 경우에만 전월 비교</p></div><button id="csv">월별 CSV</button></div><div class="table-wrap"><table><thead><tr><th>계약월</th><th>매매 거래량</th><th>중위가</th><th>전월 대비</th><th>평당 중위가</th><th>매칭 전세가율</th><th>수집 상태</th></tr></thead><tbody id="monthly"></tbody></table></div></section>
+<section class="panel" id="compare-panel"><div class="section-head"><div><h2>동일 전용면적 비교 <span id="compare-count" class="count"></span></h2><p class="muted">아래 단지 목록에서 최대 4개를 담아 비교하세요. 면적이 다른 경우 비교에 유의하세요.</p></div><button id="compare-clear" class="ghost">비교 비우기</button></div><div id="compare"></div></section>
+<section class="panel"><div class="section-head"><div><h2>단지 · 면적 탐색 <span id="unit-count" class="count"></span></h2><p class="muted">동일 단지라도 지번·전용면적별로 구분합니다.</p></div><div class="actions"><label class="sort-label">정렬<select id="sort"><option value="volume">거래량순</option><option value="recent">최근 거래순</option><option value="low">중위가 낮은순</option><option value="high">중위가 높은순</option></select></label><button id="units-csv">단지 CSV</button></div></div><div id="units" class="unit-grid"></div><div class="more-wrap"><button id="more">더 보기</button></div></section>
+</div>
+<footer>국토교통부 아파트 실거래 공개자료 · 매매가 및 전세가율은 관측 표본 기준입니다. 전세가율은 동일 단지·면적 매칭 평균 전세가를 매매가로 나눈 값이며, 개별 전세 계약 목록이 아닙니다. <a href="signal.html">수집 상태 확인</a></footer>
+</main>
+<dialog id="detail"><div class="dialog-head"><div><h2 id="detail-title"></h2><p class="muted" id="detail-sub"></p></div><button id="close-detail" aria-label="상세 닫기">닫기</button></div><div id="detail-body"></div></dialog>
+<div id="toast" class="toast" role="status" hidden></div>
+</body></html>
