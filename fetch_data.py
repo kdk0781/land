@@ -8,6 +8,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 from xml.etree import ElementTree as ET
 from update_all import ROOT, DATA, write_json, validate_month, migrate_legacy, build_manifest
+from recovery_journal import Journal, atomic
 
 KST=timezone(timedelta(hours=9))
 ENDPOINTS={'trade':'https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev',
@@ -262,6 +263,9 @@ def coverage_for(district,parts,with_rent):
 def stage_path(ym):
     return ROOT/'recovery_stage'/f'{ym}.json'
 
+def journal_path(ym):
+    return (ROOT/'recovery_journal' if DATA==ROOT/'data' else DATA/'recovery_journal')/str(ym)
+
 def collect_month(ym,key,with_rent,repair=False):
     district=districts_for(ym);path=DATA/f'{ym}.json'
     published=json.loads(path.read_text(encoding='utf-8')) if path.exists() else None
@@ -280,13 +284,23 @@ def collect_month(ym,key,with_rent,repair=False):
     prior=old_parts(old);parts=dict(prior);failures={};rent_fails={}
     targets=pending_targets(district,prior) if repair else {c:(True,with_rent) for c in district}
     targets={c:(t,r and with_rent) for c,(t,r) in targets.items() if t or (r and with_rent)}
+    journal=Journal(journal_path(ym),checkpoint if staging else path,targets,parts)
+    if journal.resumed:
+        print(f'{ym}: 중단된 체크포인트 복원 — 완료된 서비스 건너뜀',flush=True)
+        # Only resume services originally pending, except repair can also
+        # cover other gaps in the existing snapshot.
+        repair=True
+        targets=pending_targets(district,parts)
+        targets={c:(t,r and with_rent) for c,(t,r) in targets.items() if t or (r and with_rent)}
+    prior=dict(parts)
     # In a repair pass, never submit a service whose budget/auth is blocked.
     # A full refresh must still record deferred regions as pending.
     if repair:
         targets={c:(t and can_call('trade'),r and can_call('rent')) for c,(t,r) in targets.items()}
         targets={c:(t,r) for c,(t,r) in targets.items() if t or r}
+    journal.extend(targets)
     result={'month':ym,'saved':False,'success':0,'expected':len(district),'errors':failures,'rentErrors':rent_fails,'targetTrade':sum(t for t,r in targets.values()),'targetRent':sum(r for t,r in targets.values())}
-    if not targets and not (staging and old and not any(t or r for t,r in pending_targets(district,prior).values())):
+    if not targets and not journal.meta.exists() and not (staging and old and not any(t or r for t,r in pending_targets(district,prior).values())):
         cov=coverage_for(district,parts,with_rent)
         deferred=bool(cov['failed'] or (with_rent and cov['rentFailed']))
         result.update(skipped=True,coverage=cov,deferred=deferred,
@@ -294,16 +308,23 @@ def collect_month(ym,key,with_rent,repair=False):
         return result
     print(f"{ym}: {'누락 복구' if repair else '정기 갱신'} 매매 {result['targetTrade']} / 전세 {result['targetRent']} 지역",flush=True)
     successes=0
+    def worker(c,t,r):
+        a=prior.get(c,blank())
+        # Persist each completed API service BEFORE attempting the next.
+        for kind,enabled in (('trade',t),('rent',r)):
+            if not enabled:continue
+            try:
+                a=collect_district(c,district[c],ym,key,a,kind=='rent',kind=='trade')
+            except Exception as e:
+                a=dict(a)
+                a.update({kind+'Pending':True,kind+'Error':safe_error(e),kind+'AttemptAt':stamp()})
+            journal.record(c,a)
+        return a
     with cf.ThreadPoolExecutor(max_workers=WORKERS) as ex:
-        pending={ex.submit(collect_district,c,district[c],ym,key,prior.get(c),r,t):(c,t,r) for c,(t,r) in targets.items()}
+        pending={ex.submit(worker,c,t,r):(c,t,r) for c,(t,r) in targets.items()}
         for i,f in enumerate(cf.as_completed(pending),1):
             c,t,r=pending[f]
-            try:
-                a=f.result()
-            except Exception as e:
-                a={**prior.get(c,blank())}
-                if t:a.update(tradePending=True,tradeError=safe_error(e),tradeAttemptAt=stamp())
-                if r:a.update(rentPending=True,rentError=safe_error(e),rentAttemptAt=stamp())
+            a=f.result() # disk/validation errors stop publication; journal remains
             if t:
                 if a.get('tradeError'):failures[c]=a['tradeError']
                 else:successes+=1
@@ -331,7 +352,7 @@ def collect_month(ym,key,with_rent,repair=False):
     mt=coverage['pendingTrade'];mr=coverage['pendingRent']
     # Never mark a rent-only recovery as a fresh sale fetch.
     trade_success=result['success']>0
-    fetched=stamp() if trade_success else (old or {}).get('fetchedAt')
+    fetched=max((a['tradeAt'] for a in parts.values() if a.get('tradeAt')),default=(old or {}).get('fetchedAt'))
     obj={'schema':2,'month':ym,'source':'molit','fetchedAt':fetched,'repairVersion':2,'districtCount':len(district),
          'districtCodes':sorted(district),'coverage':coverage,
          'districtSlices':slices,'firstSeen':first,'rows':rows}
@@ -339,7 +360,9 @@ def collect_month(ym,key,with_rent,repair=False):
     if staging:
         # Store successful services independently even if quota expires.
         # Stage is committed to Git, but not included in the public Pages artifact.
-        write_json(checkpoint,obj)
+        journal.finalize(obj)
+        atomic(checkpoint,obj)
+        journal.clear()
         if mt or mr:
             result.update(staged=True,count=len(rows),coverage=coverage,
                           note='과거 자료 복구 중 — 기존 공개 데이터 유지')
@@ -353,13 +376,16 @@ def collect_month(ym,key,with_rent,repair=False):
             result.update(staged=True,unverified=True,count=len(rows),coverage=coverage,
                           note='기존 시·도 거래량 대비 20% 초과 감소 — 원본 보존, 수동 확인 필요')
             return result
-    write_json(path,obj)
+    journal.finalize(obj)
+    atomic(path,obj)
+    journal.clear()
     if staging:checkpoint.unlink(missing_ok=True)
     result.update(saved=True,count=len(rows),coverage=coverage)
     print(f"{ym}: {len(rows):,}건 · 매매 {coverage['fresh']}/{len(district)} · 전세 {coverage['rentFresh']}/{len(district)} · 남은 매매 {len(mt)} / 전세 {len(mr)}",flush=True)
     return result
 
 def needs_recovery(ym):
+    if (journal_path(ym)/'meta.json').exists():return True
     p=DATA/f'{ym}.json'
     if not p.exists():return True
     d=json.loads(p.read_text(encoding='utf-8'))
@@ -385,7 +411,7 @@ def choose_months(current,start,end,mode,cursor=None):
 
 def main():
     global DEADLINE
-    DEADLINE=time.monotonic()+70*60
+    DEADLINE=time.monotonic()+45*60
     CALLS.update(trade=0,rent=0);BLOCKED.clear()
     p=argparse.ArgumentParser();p.add_argument('--from-month',type=int);p.add_argument('--to-month',type=int);p.add_argument('--mode',choices=('fast','daily','manual','repair','backfill'),default='manual')
     a=p.parse_args();key=os.getenv('MOLIT_SERVICE_KEY','').strip();status={'attemptedAt':stamp(),'mode':a.mode,'results':[]}
@@ -400,6 +426,10 @@ def main():
     plan=[(ym,a.mode in ('repair','backfill')) for ym in selected]
     if a.mode=='daily' and not a.from_month:
         plan += [(ym,True) for ym in choose_months(current,None,None,'repair',status['recoveryCursor']) if ym not in selected]
+    # Resume interrupted months first, including those outside today's refresh window.
+    if a.mode!='fast' and not a.from_month:
+        interrupted=[ym for ym in months_between(RECOVERY_START,current) if (journal_path(ym)/'meta.json').exists()]
+        plan=[(ym,True) for ym in interrupted]+[(ym,r) for ym,r in plan if ym not in interrupted]
     print('수집 대상:',plan,flush=True)
     # First pass updates all requested months once. Subsequent passes
     # are repair-only, so an already successful service never repeats.
@@ -462,6 +492,8 @@ def main():
                         'pendingRent':sum(x.get('rent',0) for x in backlog),'months':backlog,
                         'blocked':dict(BLOCKED)}
     print(f"SMART RECOVERY 잔여: 매매 {status['recovery']['pendingTrade']} / 전세 {status['recovery']['pendingRent']} 지역·월",flush=True)
+    status['checkpointMonths']=[ym for ym in months_between(RECOVERY_START,current) if (journal_path(ym)/'meta.json').exists()]
+    warning=warning or bool(status['checkpointMonths'])
     status['stagedMonths']=len({r['month'] for r in status['results'] if r.get('staged') and not final_by_month[r['month']].get('saved')})
     status.update(state='partial' if warning and successful else 'failed' if warning else 'ok',calls=CALLS,savedMonths=saved)
     write_json(ROOT/'collection_status.json',status);build_manifest()
