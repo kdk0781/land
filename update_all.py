@@ -1,7 +1,7 @@
 """Build and validate the monthly RealDash dataset manifest (no network needed)."""
 import csv, hashlib, json, math, os, sys
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parent
@@ -92,6 +92,35 @@ def build_manifest():
             'source':obj['source'],'fetchedAt':obj.get('fetchedAt'),'count':len(rows),
             'activeCount':sum(r[10] is not True for r in rows),'latestDate':max((r[6]*100+r[7] for r in rows),default=None),
             'regions':sorted(set(r[0] for r in rows)),'coverage':obj.get('coverage'),'lastSeenDate':max((d for d in obj.get('firstSeen',[]) if d),default=None),**({'smartValidation':obj['smartValidation']} if obj.get('smartValidation') else {})})
+    # Compute integrity from actual saved rows, never from a previous success flag.
+    from data_integrity import from_snapshot
+    from district_rules import districts_for
+    start=202504
+    current=int(datetime.now(timezone(timedelta(hours=9))).strftime('%Y%m'))
+    by_month={m['month']:m for m in months}
+    audit_total={'scopeStart':start,'scopeEnd':current,'months':0,'expected':0,'tradeVerified':0,'rentVerified':0,'publishedTrade':0,'publishedRent':0,'zeroTradeMonths':0,'zeroRentMonths':0,'unmatchedAddress':0,'jeonseContracts':0}
+    if (ROOT/'districts.json').exists():
+        ym=start
+        while ym<=current:
+            district=districts_for(ym,ROOT)
+            m=by_month.get(ym);obj=None
+            if m and m['source']=='molit':
+                obj=json.loads((DATA/f'{ym}.json').read_text(encoding='utf-8'))
+            audit=from_snapshot(obj,district)
+            audit_total['months']+=1
+            for k in ('expected','tradeVerified','rentVerified','unmatchedAddress','jeonseContracts'):audit_total[k]+=audit[k]
+            if audit['zeroTradeProvinces']:audit_total['zeroTradeMonths']+=1
+            if audit['zeroRentProvinces']:audit_total['zeroRentMonths']+=1
+            if m:
+                m['integrity']=audit
+                if obj:
+                    c=obj.get('coverage') or {};audit_total['publishedTrade']+=c.get('fresh',0);audit_total['publishedRent']+=c.get('rentFresh',c.get('rentAvailable',0))
+                else:
+                    checkpoint=ROOT/'recovery_stage'/f'{ym}.json'
+                    if checkpoint.exists():
+                        st=json.loads(checkpoint.read_text(encoding='utf-8'))
+                        m['integrityStaged']=from_snapshot(st,district)
+            y,mo=divmod(ym,100);ym=(y+1)*100+1 if mo==12 else ym+1
     # Public coverage and unpublished recovery checkpoints are deliberately
     # separate. Never give a legacy month credit before atomic publication.
     from district_rules import districts_for
@@ -108,6 +137,9 @@ def build_manifest():
             if obj.get('smartValidation'):m['smartValidation']=obj['smartValidation']
     if not months: raise ValueError('월별 데이터 없음')
     manifest={'schema':2,'fields':FIELDS,'months':months,'lastApiUpdate':max((m['fetchedAt'] for m in months if m['fetchedAt']),default=None),'latestDate':max((m['latestDate'] for m in months if m['latestDate'] is not None),default=None),'total':sum(m['count'] for m in months)}
+    if audit_total['expected']:
+        audit_total['state']='verified' if audit_total['tradeVerified']==audit_total['rentVerified']==audit_total['expected'] else 'pending'
+        manifest['integrity']=audit_total
     status=ROOT/'collection_status.json'
     if status.exists():
         st=json.loads(status.read_text(encoding='utf-8'));manifest['collection']={k:st.get(k) for k in ('attemptedAt','mode','state','savedMonths','message','recovery')}

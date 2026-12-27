@@ -10,6 +10,7 @@ from xml.etree import ElementTree as ET
 from update_all import ROOT, DATA, write_json, validate_month, migrate_legacy, build_manifest
 from recovery_journal import Journal, atomic
 from smart_validation import validate_legacy, compare_provinces
+from data_integrity import report as integrity_report, trade_hash, rent_hash, raw_hash, VERSION, ALIASES
 
 KST=timezone(timedelta(hours=9))
 ENDPOINTS={'trade':'https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev',
@@ -67,7 +68,7 @@ def request_page(kind,code,ym,page,key):
     for n in range(3):
         try:
             reserve(kind)
-            with urlopen(Request(url,headers={'Accept':'application/xml','User-Agent':'RealDash/2.0'}),timeout=35) as res:
+            with urlopen(Request(url,headers={'Accept':'application/xml','User-Agent':'RealDash/2.6.3','Cache-Control':'no-cache'}),timeout=35) as res:
                 return parse_page(res.read(25*1024*1024))
         except HTTPError as e:
             msg=f'HTTP {e.code}'
@@ -175,18 +176,49 @@ def blank():
 def valid_trade_rows(rows,ym):
     if rows:
         validate_month({'schema':2,'month':ym,'source':'legacy','rows':rows},ym)
-def rent_stats(raw,ym):
-    groups=defaultdict(list)
+def rent_stats(raw,ym,code=None,with_counts=False):
+    groups=defaultdict(list); jeonse=monthly=unmatched=0
     for r in raw:
-        y=value(r,'dealYear','년');m=value(r,'dealMonth','월')
-        if y and m and int(y)*100+int(m)!=ym:raise ApiError('전세 계약월 불일치')
-        if num(value(r,'monthlyRent','월세금액',default='0'))!=0:continue
+        validate_address(r,code,ym)
+        monthly_amount=num(value(r,'monthlyRent','월세금액'))
+        if not math.isfinite(monthly_amount) or monthly_amount<0:raise ApiError('월세 금액 오류')
+        if monthly_amount!=0:monthly+=1;continue
+        jeonse+=1
         dep=num(value(r,'deposit','보증금액'))
         dong,apt,jibun,sq=identity(r)
         if not dong or not apt or not math.isfinite(sq) or not math.isfinite(dep) or sq<=0 or dep<=0:raise ApiError('전세 필수값 오류')
-        # Unmatched addresses cannot be safely joined to a sale.
         if jibun:groups[(dong,apt,jibun,sq)].append(dep)
-    return [[*k,round(sum(v)/len(v)),len(v)] for k,v in sorted(groups.items())]
+        else:unmatched+=1
+    stats=[[*k,round(sum(v)/len(v)),len(v)] for k,v in sorted(groups.items())]
+    return (stats,{'jeonse':jeonse,'monthlyRent':monthly,'unmatchedAddress':unmatched,'stored':jeonse-unmatched}) if with_counts else stats
+
+def validate_address(r,code,ym):
+    reported=value(r,'sggCd','지역코드')
+    if reported and (not reported.isdigit() or len(reported)!=5 or (code and reported not in (code,ALIASES.get(code)))):
+        raise ApiError('API 지역 코드 불일치')
+    y=value(r,'dealYear','년');m=value(r,'dealMonth','월')
+    if not y or not m or int(y)*100+int(m)!=ym:raise ApiError('API 계약월 불일치')
+
+def confirmed_raw(kind,code,ym,key,prior_count):
+    query=ALIASES.get(code,code)
+    raw=get_all(kind,query,ym,key)
+    # The upstream index may retain pre-merger months under old codes.
+    # Do not union old/new records: they can be the same transaction.
+    if not raw and query!=code and ym<202607:
+        old=get_all(kind,code,ym,key)
+        if old:raw=old;query=code
+    # Re-read empty / unexplained large reductions before modifying saved rows.
+    repeat=not raw or (prior_count>=10 and len(raw)<prior_count*.8)
+    if repeat:
+        again=get_all(kind,query,ym,key)
+        if raw_hash(raw)!=raw_hash(again):raise ApiError('독립 재조회 응답 불일치 — 기존 자료 유지')
+    return raw,repeat,query
+
+def audit(kind,code,ym,raw,stored,when,repeat,extra=None,query=None):
+    return {'version':VERSION,'code':code,'month':ym,'checkedAt':when,'queryCode':query or code,'apiTotal':len(raw),
+            'rawHash':raw_hash(raw),'storedHash':trade_hash(stored) if kind=='trade' else rent_hash(stored),
+            'repeatConfirmed':repeat,**(extra or {})}
+
 def rent_lookup(part):
     if 'rentStats' in part:
         return {tuple(r[:4]):r[4:] for r in part['rentStats']}
@@ -201,14 +233,13 @@ def collect_district(code,area,ym,key,prior,with_rent,with_trade=True,allow_drop
         a.pop('tradeError',None)
         a['tradeAttemptAt']=stamp()
         try:
-            t=get_all('trade',code,ym,key)
+            t,repeated,query=confirmed_raw('trade',code,ym,key,len(a['rows']))
             oldseen=defaultdict(deque)
             for r,f in zip(a['rows'],a['firstSeen']):oldseen[trade_key(r)].append(f)
             rent_map=rent_lookup(a)
             rows=[];first=[]
             for r in t:
-                reported=value(r,'sggCd','지역코드')
-                if reported.isdigit() and len(reported)==5 and reported!=code:raise ApiError('API 지역 코드 불일치')
+                validate_address(r,code,ym)
                 dong,apt,jibun,sq=identity(r)
                 if not dong or not apt:raise ApiError('단지/법정동 누락')
                 y=int(value(r,'dealYear','년'));m=int(value(r,'dealMonth','월'));day=int(value(r,'dealDay','일'))
@@ -222,16 +253,18 @@ def collect_district(code,area,ym,key,prior,with_rent,with_trade=True,allow_drop
                 first.append(oldseen[k].popleft() if oldseen[k] else int(now_kst().strftime('%Y%m%d')) if prior and prior.get('tradeAt') else None)
                 rows.append(row)
             valid_trade_rows(rows,ym)
-            if not allow_drop and len(a['rows'])>=10 and len(rows)<len(a['rows'])*.8:raise ApiError('기존 지역 거래 건수 20% 초과 감소 — 기존 유지')
+            if not allow_drop and len(a['rows'])>=10 and len(rows)<len(a['rows'])*.5:raise ApiError('기존 지역 거래 건수 50% 초과 감소 — 기존 유지')
             if a['rows'] and not rows:raise ApiError('기존 거래 존재, 신규 0건 — 기존 유지')
-            a.update(rows=rows,firstSeen=first,tradeAt=stamp(),tradePending=False)
+            when=stamp()
+            a.update(rows=rows,firstSeen=first,tradeAt=when,tradePending=False,tradeAudit=audit('trade',code,ym,t,rows,when,repeated,query=query))
         except Exception as e:
             a.update(tradePending=True,tradeError=safe_error(e))
     if with_rent:
         a.pop('rentError',None)
         a['rentAttemptAt']=stamp()
         try:
-            stats=rent_stats(get_all('rent',code,ym,key),ym)
+            raw,repeated,query=confirmed_raw('rent',code,ym,key,a.get('rentAudit',{}).get('apiTotal',0))
+            stats,counts=rent_stats(raw,ym,code,True)
             lookup={tuple(r[:4]):r[4:] for r in stats}
             # An empty, valid API response means zero transactions, not failure.
             # But protect a previously non-empty rent snapshot from a suspicious drop.
@@ -243,7 +276,8 @@ def collect_district(code,area,ym,key,prior,with_rent,with_trade=True,allow_drop
                     raise ApiError('기존 전세 건수 20% 초과 감소 — 기존 유지')
             for row in a['rows']:
                 row[9],row[14]=lookup.get(rent_key(row),[0,0]) if row[13] else [0,0]
-            a.update(rentStats=stats,rentAt=stamp(),rentPending=False)
+            when=stamp()
+            a.update(rentStats=stats,rentAt=when,rentPending=False,rentAudit=audit('rent',code,ym,raw,stats,when,repeated,counts,query=query))
         except Exception as e:
             a.update(rentPending=True,rentError=safe_error(e))
     return a
@@ -252,6 +286,15 @@ def pending_targets(district,parts):
     return {c:(not parts.get(c,{}).get('tradeAt') or bool(parts.get(c,{}).get('tradePending')),
                not parts.get(c,{}).get('rentAt') or bool(parts.get(c,{}).get('rentPending')))
             for c in district}
+
+def repair_targets(district,parts,ym):
+    targets=pending_targets(district,parts)
+    audit=integrity_report(district,parts,ym,details=False)
+    t=set(audit['pendingTrade']);r=set(audit['pendingRent'])
+    # Prioritize province-wide anomalies, then historical missing/evidence gaps.
+    priority=set(audit['zeroTradeProvinces']+audit['zeroRentProvinces'])
+    codes=sorted(district,key=lambda c:(district[c][0] not in priority,not c.startswith(('29','46')),c))
+    return {c:(targets[c][0] or c in t,targets[c][1] or c in r) for c in codes}
 
 def coverage_for(district,parts,with_rent):
     unresolved=pending_targets(district,parts)
@@ -285,7 +328,7 @@ def collect_month(ym,key,with_rent,repair=False):
         if old:validate_month(old,ym)
         repair=True
     prior=old_parts(old);parts=dict(prior);failures={};rent_fails={}
-    targets=pending_targets(district,prior) if repair else {c:(True,with_rent) for c in district}
+    targets=repair_targets(district,prior,ym) if repair else {c:(True,with_rent) for c in district}
     targets={c:(t,r and with_rent) for c,(t,r) in targets.items() if t or (r and with_rent)}
     journal=Journal(journal_path(ym),checkpoint if staging else path,targets,parts)
     if journal.resumed:
@@ -293,7 +336,7 @@ def collect_month(ym,key,with_rent,repair=False):
         # Only resume services originally pending, except repair can also
         # cover other gaps in the existing snapshot.
         repair=True
-        targets=pending_targets(district,parts)
+        targets=repair_targets(district,parts,ym)
         targets={c:(t,r and with_rent) for c,(t,r) in targets.items() if t or (r and with_rent)}
     prior=dict(parts)
     # In a repair pass, never submit a service whose budget/auth is blocked.
@@ -305,8 +348,9 @@ def collect_month(ym,key,with_rent,repair=False):
     result={'month':ym,'saved':False,'success':0,'expected':len(district),'errors':failures,'rentErrors':rent_fails,'targetTrade':sum(t for t,r in targets.values()),'targetRent':sum(r for t,r in targets.values())}
     if not targets and not journal.meta.exists() and not (staging and old and not any(t or r for t,r in pending_targets(district,prior).values())):
         cov=coverage_for(district,parts,with_rent)
-        deferred=bool(cov['failed'] or (with_rent and cov['rentFailed']))
-        result.update(skipped=True,coverage=cov,deferred=deferred,
+        integrity=integrity_report(district,parts,ym,details=False)
+        deferred=bool(cov['failed'] or integrity['pendingTrade'] or (with_rent and (cov['rentFailed'] or integrity['pendingRent'])))
+        result.update(skipped=True,coverage=cov,integrity=integrity,deferred=deferred,
                       note='호출 제한 — 다음 실행에서 이어서 복구' if deferred else '재수집 대상 없음')
         return result
     print(f"{ym}: {'누락 복구' if repair else '정기 갱신'} 매매 {result['targetTrade']} / 전세 {result['targetRent']} 지역",flush=True)
@@ -344,13 +388,14 @@ def collect_month(ym,key,with_rent,repair=False):
     def assemble():
         rows=[];first=[];slices={}
         for c,a in sorted(parts.items()):
-            meta={k:a[k] for k in ('tradeAt','rentAt','tradePending','rentPending','rentStats','tradeAttemptAt','rentAttemptAt','tradeError','rentError') if k in a}
+            meta={k:a[k] for k in ('tradeAt','rentAt','tradePending','rentPending','rentStats','tradeAttemptAt','rentAttemptAt','tradeError','rentError','tradeAudit','rentAudit') if k in a}
             slices[c]={'start':len(rows),'count':len(a['rows']),**meta}
             rows.extend(a['rows']);first.extend(a['firstSeen'])
         coverage=coverage_for(district,parts,with_rent)
         fetched=max((a['tradeAt'] for a in parts.values() if a.get('tradeAt')),default=(old or {}).get('fetchedAt'))
         obj={'schema':2,'month':ym,'source':'molit','fetchedAt':fetched,'repairVersion':2,'districtCount':len(district),
              'districtCodes':sorted(district),'coverage':coverage,'districtSlices':slices,'firstSeen':first,'rows':rows}
+        if old and old.get('smartValidation'):obj['smartValidation']=old['smartValidation']
         validate_month(obj,ym)
         return obj
     obj=assemble();rows=obj['rows'];coverage=obj['coverage']
@@ -365,8 +410,9 @@ def collect_month(ym,key,with_rent,repair=False):
         journal.finalize(obj)
         atomic(checkpoint,obj)
         journal.clear()
-        if mt or mr:
-            result.update(staged=True,count=len(rows),coverage=coverage,
+        integrity=integrity_report(district,parts,ym,details=False)
+        if mt or mr or integrity['state']!='verified':
+            result.update(staged=True,count=len(rows),coverage=coverage,integrity=integrity,
                           note='과거 자료 복구 중 — 기존 공개 데이터 유지')
             return result
         # Full district coverage is not the same as validation or publication.
@@ -397,7 +443,7 @@ def collect_month(ym,key,with_rent,repair=False):
     atomic(path,obj)
     journal.clear()
     if staging:checkpoint.unlink(missing_ok=True)
-    result.update(saved=True,count=len(rows),coverage=coverage)
+    result.update(saved=True,count=len(rows),coverage=coverage,integrity=integrity_report(district,parts,ym,details=False))
     print(f"{ym}: {len(rows):,}건 · 매매 {coverage['fresh']}/{len(district)} · 전세 {coverage['rentFresh']}/{len(district)} · 남은 매매 {len(mt)} / 전세 {len(mr)}",flush=True)
     return result
 
@@ -408,7 +454,7 @@ def needs_recovery(ym):
     d=json.loads(p.read_text(encoding='utf-8'))
     validate_month(d,ym)
     if d.get('source')!='molit' or not d.get('districtSlices'):return True
-    return any(t or r for t,r in pending_targets(districts_for(ym),old_parts(d)).values())
+    return any(t or r for t,r in repair_targets(districts_for(ym),old_parts(d),ym).values())
 
 def choose_months(current,start,end,mode,cursor=None):
     if end and not start:raise ValueError('시작월 입력 필요')
@@ -475,7 +521,7 @@ def main():
     saved=len({r['month'] for r in status['results'] if r['saved']})
     final_by_month={r['month']:r for r in status['results']}
     warning=bool(status.get('message')) or any(
-        (not r['saved'] and not r.get('skipped')) or r.get('staged') or r.get('deferred') or r.get('unverified') or r.get('errors') or r.get('rentErrors')
+        (not r['saved'] and not r.get('skipped')) or r.get('staged') or r.get('deferred') or r.get('unverified') or r.get('errors') or r.get('rentErrors') or bool(r.get('integrity',{}).get('pendingTrade')) or (a.mode!='fast' and bool(r.get('integrity',{}).get('pendingRent')))
         or (a.mode!='fast' and r.get('coverage',{}).get('rentFailed',0)) or r.get('coverage',{}).get('failed',0)
         for r in final_by_month.values())
     successful=sum(r.get('successfulRequests',0) for r in status['results'])
@@ -496,18 +542,20 @@ def main():
                 if staged.exists():
                     st=json.loads(staged.read_text(encoding='utf-8'));validate_month(st,ym)
                     cov=coverage_for(districts_for(ym),old_parts(st),True)
-                    backlog.append({'month':ym,'trade':cov['failed'],'rent':cov['rentFailed'],'staged':True,'awaitingPublication':not (cov['failed'] or cov['rentFailed']),'validation':st.get('smartValidation')})
+                    audit=integrity_report(districts_for(ym),old_parts(st),ym,details=False)
+                    backlog.append({'month':ym,'trade':cov['failed'],'rent':cov['rentFailed'],'integrityTrade':len(audit['pendingTrade']),'integrityRent':len(audit['pendingRent']),'staged':True,'awaitingPublication':not (cov['failed'] or cov['rentFailed']),'validation':st.get('smartValidation')})
                 else:backlog.append({'month':ym,'trade':n,'rent':n,'legacy':True})
                 continue
             cov=coverage_for(districts_for(ym),old_parts(obj),True)
-            if cov['failed'] or cov['rentFailed']:
-                backlog.append({'month':ym,'trade':cov['failed'],'rent':cov['rentFailed']})
+            audit=integrity_report(districts_for(ym),old_parts(obj),ym,details=False)
+            if cov['failed'] or cov['rentFailed'] or audit['state']!='verified':
+                backlog.append({'month':ym,'trade':cov['failed'],'rent':cov['rentFailed'],'integrityTrade':len(audit['pendingTrade']),'integrityRent':len(audit['pendingRent']),'zeroTradeProvinces':audit['zeroTradeProvinces'],'zeroRentProvinces':audit['zeroRentProvinces']})
         except (ValueError,OSError,TypeError,KeyError):
             backlog.append({'month':ym,'unverified':True})
     status['recovery']={'roundLimit':RECOVERY_ROUNDS,'scopeStart':RECOVERY_START,
                         'pendingTrade':sum(x.get('trade',0) for x in backlog),
                         'pendingRent':sum(x.get('rent',0) for x in backlog),'months':backlog,
-                        'blocked':dict(BLOCKED)}
+                        'blocked':dict(BLOCKED),'pendingIntegrityTrade':sum(x.get('integrityTrade',x.get('trade',0)) for x in backlog),'pendingIntegrityRent':sum(x.get('integrityRent',x.get('rent',0)) for x in backlog)}
     print(f"SMART RECOVERY 잔여: 매매 {status['recovery']['pendingTrade']} / 전세 {status['recovery']['pendingRent']} 지역·월",flush=True)
     status['checkpointMonths']=[ym for ym in months_between(RECOVERY_START,current) if (journal_path(ym)/'meta.json').exists()]
     warning=warning or bool(status['checkpointMonths'])
