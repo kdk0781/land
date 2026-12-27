@@ -7,6 +7,8 @@
     <title>RealDash — 아파트 실거래 분석</title>
     <link rel="stylesheet" href="css/style.css?v=2.0">
     <script src="js/script.js?v=2.1" defer></script>
+    <link rel="stylesheet" href="css/lab-bridge.css?v=2.4">
+    <script src="js/lab-bridge.js?v=2.4" defer></script>
 	<script>
         let savedTheme; try { savedTheme = localStorage.getItem('theme'); } catch {}
         if (savedTheme === 'dark' || (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
@@ -43,6 +45,7 @@
         </div>
         <div class="status-line" id="data-status" role="status">데이터 상태 확인 중</div><div id="live-status" class="status-line" aria-live="polite">최신 공개자료 확인 중</div>
         <div class="tab-bar" aria-label="분석 메뉴">
+            <a class="rd-btn rd-lab-link" id="lab-link" href="js/lab.html">실거래 분석실 <span aria-hidden="true">↗</span></a>
             <a class="rd-btn" style="text-decoration:none;white-space:nowrap;display:inline-flex;align-items:center;gap:4px" href="js/signal.html"><span>◈</span> LAND SIGNAL</a>
             <button class="tab-btn active" data-mode="latest"><span>⚡</span> 최신 거래</button>
             <button class="tab-btn" data-mode="new_seen"><span>◷</span> 새로 확인</button>
@@ -78,7 +81,7 @@
                     <input type="month" id="date-to" class="date-input">
                 </div>
             </div>
-            <div class="rd-tools"><button id="reset-date" class="rd-btn">최근 3개월</button><button id="export-csv" class="rd-btn">CSV 저장</button></div><span id="date-error" class="date-error" role="status"></span>
+            <div class="rd-tools"><button id="reset-date" class="rd-btn">최근 3개월</button><button id="lab-six" class="rd-btn">6개월</button><button id="lab-year" class="rd-btn">12개월</button><button id="export-csv" class="rd-btn">CSV 저장</button></div><span id="date-error" class="date-error" role="status"></span>
         </div>
     </div>
 </div>
@@ -92,6 +95,7 @@
         <input type="search" id="search-input" placeholder="🔍 아파트명 검색" class="f-input" aria-label="아파트명 검색">
         <select id="area-select" class="f-select" aria-label="면적 필터"><option value="all">전체 면적</option><option value="small">60㎡ 미만</option><option value="mid">60~85㎡</option><option value="large">85㎡ 초과</option></select>
     </div>
+    <div class="rd-quick-actions"><button id="lab-clear" class="rd-btn">필터 초기화</button><a id="lab-scope" class="rd-btn" href="js/lab.html">현재 조건 분석 ↗</a><span id="lab-filter-count" aria-live="polite"></span></div>
 </div>
 
 <!-- 카드 그리드 -->
