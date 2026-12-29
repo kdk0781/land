@@ -129,6 +129,9 @@ jobs:
         run: |
           python -m py_compile fetch_data.py update_all.py recovery_journal.py recovery_backup.py smart_validation.py data_integrity.py
           node --check js/script.js
+          node --check js/signal-core.js
+          node --check js/signal-ui.js
+          if [[ -f tests/test_guard_status.cjs ]]; then node tests/test_guard_status.cjs; fi
           if [[ -d tests ]]; then
             python -m unittest discover -s tests -v
           else
