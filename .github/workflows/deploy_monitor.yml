@@ -2,6 +2,7 @@ name: RealDash — DEPLOY GUARD Monitor
 on:
   schedule:
     - cron: '7,37 * * * *'
+    - cron: '11 1,7,13,19 * * *' # KST 04:11, 10:11, 16:11, 22:11: December recovery
   workflow_dispatch:
 permissions:
   contents: read
@@ -42,10 +43,15 @@ jobs:
         id: backup_probe
         continue-on-error: true
         run: python deploy_guard.py probe-backup --repository "$GITHUB_REPOSITORY" --repo . --attempts 2 --delay 10
+      - name: Plan December collection recovery
+        id: december
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '11 1,7,13,19 * * *'
+        run: python recovery_target.py
       - name: Queue recovery only when collection and deployment are idle
-        if: steps.probe.outcome == 'failure' || steps.backup_probe.outcome == 'failure'
+        if: steps.probe.outcome == 'failure' || steps.backup_probe.outcome == 'failure' || steps.december.outputs.pending == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          DECEMBER_PENDING: ${{ steps.december.outputs.pending }}
         run: |
           set -euo pipefail
           # Check all active states, not merely first page of completed runs.
@@ -66,7 +72,9 @@ jobs:
             echo "::warning::새 main 커밋 감지. 다음 감시에서 재확인합니다."
             exit 0
           fi
-          # Dispatch the existing serialized publishing workflow. No MOLIT calls or collection/main mutation; generated index branch only.
-          gh workflow run data_pipeline.yml --ref main -f operation=deploy-guard
+          # Verified rent and trade districts are skipped by the existing repair engine.
+          operation=deploy-guard
+          if [[ "$DECEMBER_PENDING" == true ]]; then operation=sanitize-recover; fi
+          gh workflow run data_pipeline.yml --ref main -f operation="$operation"
           echo "## DEPLOY GUARD — 자동 복구 요청 전송 완료 (복구 성공 여부는 해당 실행의 공개 검증 결과 확인)" >> "$GITHUB_STEP_SUMMARY"
-          echo "::notice::수집 생략 deploy-guard 실행 요청 완료"
+          echo "::notice::자동 $operation 실행 요청 완료"

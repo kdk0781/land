@@ -21,6 +21,7 @@ on:
       - build_apt_index.py
       - deploy_guard.py
       - publish_index.py
+      - recovery_target.py
       - '.github/workflows/deploy_monitor.yml'
       - districts.json
       - '.github/workflows/data_pipeline.yml'
@@ -30,9 +31,9 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: 'check-api=인증 / fast=이번달 매매 / collect=최근 수집 / backfill=기간 복구 / repair=DATA INTEGRITY (누락·검증 대기) / deploy=기존자료 배포 / deploy-guard=수집 없이 배포·인덱스 복구'
+        description: 'check-api=인증 / fast=이번달 매매 / collect=최근 수집 / backfill=기간 복구 / repair=DATA INTEGRITY (누락·검증 대기) / sanitize-recover=12월 누락·검증 복구 + 면적 검증 배포 / deploy=기존자료 배포 / deploy-guard=수집 없이 배포·인덱스 복구'
         type: choice
-        options: [check-api, fast, collect, backfill, repair, deploy, deploy-guard]
+        options: [check-api, fast, collect, backfill, repair, sanitize-recover, deploy, deploy-guard]
         default: collect
       from_month:
         description: '복구 시작 YYYYMM (비워두면 자동)'
@@ -136,7 +137,7 @@ jobs:
         run: python update_all.py
       - name: Validate source and optional unit tests
         run: |
-          python -m py_compile fetch_data.py update_all.py recovery_journal.py recovery_backup.py smart_validation.py data_integrity.py build_apt_index.py deploy_guard.py publish_index.py
+          python -m py_compile fetch_data.py update_all.py recovery_journal.py recovery_backup.py smart_validation.py data_integrity.py build_apt_index.py deploy_guard.py publish_index.py recovery_target.py
           node --check js/index-recovery.js
           node tests/test_index_recovery.cjs
           node --check js/deploy-guard-ui.js
@@ -173,7 +174,7 @@ jobs:
         id: collect
         timeout-minutes: 55
         continue-on-error: true
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.operation == 'collect' || inputs.operation == 'fast' || inputs.operation == 'backfill' || inputs.operation == 'repair'))
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.operation == 'collect' || inputs.operation == 'fast' || inputs.operation == 'backfill' || inputs.operation == 'repair' || inputs.operation == 'sanitize-recover'))
         env:
           MOLIT_SERVICE_KEY: ${{ secrets.MOLIT_SERVICE_KEY }}
           FROM_MONTH: ${{ inputs.from_month }}
@@ -186,6 +187,11 @@ jobs:
           if [[ "$SCHEDULE_EXPR" == '43 18 * * *' ]]; then mode=daily; fi
           if [[ "$OPERATION" == backfill ]]; then mode=backfill; fi
           if [[ "$OPERATION" == repair ]]; then mode=repair; fi
+          if [[ "$OPERATION" == sanitize-recover ]]; then
+            mode=repair
+            FROM_MONTH=${FROM_MONTH:-202612}
+            TO_MONTH=${TO_MONTH:-$FROM_MONTH}
+          fi
           args=(--mode "$mode")
           if [[ -n "$FROM_MONTH" ]]; then args+=(--from-month "$FROM_MONTH"); fi
           if [[ -n "$TO_MONTH" ]]; then args+=(--to-month "$TO_MONTH"); fi
@@ -284,6 +290,19 @@ jobs:
           if [[ -f collection_status.json ]]; then cp collection_status.json _site/; fi
           touch _site/.nojekyll
           du -sh _site
+      - name: DATA SANITIZER — record excluded analysis rows
+        run: |
+          python - <<'PYCODE' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          a=json.loads(Path('_site/apt-index/catalog.json').read_text(encoding='utf-8'))['sanitization']
+          print('## DATA SANITIZER — 원본 보존 / 면적 분석 제외')
+          print('| 계약월 | 매매 분석 대상 | 매매 제외 | 전세 분석 대상 | 전세 제외 |')
+          print('|---|---:|---:|---:|---:|')
+          for m in a['months']:
+              print(f"| {m['month']} | {m['salesIndexed']:,} | {m['salesExcluded']:,} | {m['rentIndexed']:,} | {m['rentExcluded']:,} |")
+          print('전세는 확인된 주소·보증금·건수 기준의 독립 집계입니다. 제외는 원본 삭제나 수집·검증률 변경을 의미하지 않습니다.')
+          PYCODE
       - name: DEPLOY GUARD — seal verified static artifact
         id: seal
         run: |
