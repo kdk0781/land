@@ -38,7 +38,7 @@ class PublishTests(unittest.TestCase):
                 self.assertEqual(set(git('ls-tree','-r','--name-only',release['commit']).splitlines()),{'manifest.json',D.CATALOG,fixture.shard})
                 # New snapshot must create descendant; immutable old commit remains.
                 c=D.decode(fixture.get(D.CATALOG));c['months'][0][4]='b'*16
-                write(fixture.root,D.CATALOG,c);write(fixture.root,'manifest.json',{'months':[{'month':202612,'source':'molit','hash':'b'*16}]})
+                write(fixture.root,D.CATALOG,c);write(fixture.root,'manifest.json',{'months':[{'month':202612,'source':'molit','count':1,'hash':'b'*16}]})
                 D.seal(fixture.root,'b'*40,'101','1')
                 new=P.publish(fixture.root);self.assertNotEqual(new['commit'],release['commit'])
                 git('merge-base','--is-ancestor',release['commit'],new['commit'])

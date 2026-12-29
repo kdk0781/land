@@ -19,7 +19,7 @@ const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
 files['release.json']=Buffer.from(JSON.stringify({schema:1,kind:'realdash-index',commit:'a'.repeat(40),manifestSha:sha(files['manifest.json']),catalogSha:sha(files['catalog.json']),total:catalog.total,shardCount:Object.keys(catalog.buckets).length}));
 let saved=null;const requests=[],location={href:'https://example.test/js/apt.html',search:''};
 const ctx=vm.createContext({AptInsight:A,console,URL,URLSearchParams,TextDecoder,AbortSignal,crypto:crypto.webcrypto,document:{documentElement:{dataset:{theme:'light'}},getElementById:k=>elems[k],createElement:t=>new Elem(t)},Option:function(t,v){this.textContent=t;this.value=String(v)},MutationObserver:class{observe(){}},ResizeObserver:class{observe(){}},window:{addEventListener(){}},localStorage:{getItem:()=>saved,setItem:(k,v)=>{saved=v}},navigator:{},location,matchMedia:()=>({matches:false}),setTimeout:fn=>{fn();return 1},clearTimeout(){},fetch:async path=>{const key=path.split('?')[0].split('/').at(-1);requests.push(key);const b=fallback&&path.startsWith('../apt-index/')?undefined:files[key];return {ok:!!b,arrayBuffer:async()=>b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)}}});
-const wait=()=>new Promise(r=>setTimeout(r,20)),text=e=>[e.textContent,...(e.children||[]).map(text)].join(' ');
+const wait=async()=>{for(let i=0;i<100;i++){if(elems.results.children.length===2)return;await new Promise(r=>setTimeout(r,20))}throw Error('catalog load timeout')},text=e=>[e.textContent,...(e.children||[]).map(text)].join(' ');
 (async()=>{
  vm.runInContext(fs.readFileSync('js/my-core.js','utf8'),ctx);
  vm.runInContext(fs.readFileSync('js/index-recovery.js','utf8'),ctx);

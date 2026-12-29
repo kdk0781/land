@@ -12,6 +12,8 @@ async function run(){
  function loader(){return I.create({cryptoProvider:crypto.webcrypto,validateCatalog:A.prepare,rawBase:raw,fetcher:async (url,opts)=>{assert.equal(opts.credentials,'omit');const k=url.split('?')[0];requested.push(k);const b=files.get(k);return {ok:!!b,status:b?200:404,arrayBuffer:async()=>b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)}}})}
  let l=loader(),c=await l.catalog();assert.equal(l.source(c),'pages');assert.equal((await l.detail(shard,c)).units[id].sales.length,1);assert(!requested.some(p=>p.startsWith(raw)));
  files.delete('../apt-index/catalog.json');l=loader();c=await l.catalog();assert.equal(l.source(c),'backup');assert.equal((await l.detail(shard,c)).units[id].rents.length,1);assert(requested.includes(pin+'apt-index/'+shard));
+ const invalid=JSON.parse(catalog);invalid.entries[0][8]=[0,10000];files.set('../apt-index/catalog.json',enc(invalid));l=loader();c=await l.catalog();assert.equal(l.source(c),'backup');
+ assert.match(I.sanitizationText({sanitization:{totals:{salesExcluded:4,rentExcluded:7}}}),/매매 4건 \/ 전세 7건/);
  files.set('../apt-index/catalog.json',catalog);files.delete('../apt-index/'+shard);l=loader();c=await l.catalog();assert.equal(l.source(c),'pages');assert.equal((await l.detail(shard,c)).units[id].sales.length,1);
  files.set(pin+'apt-index/'+shard,enc({schema:1,units:{}}));await assert.rejects(()=>l.detail(shard,c),/해시 불일치/);
  await assert.rejects(()=>l.detail('../unsafe.json',c),/참조 오류/);

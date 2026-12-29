@@ -18,8 +18,9 @@ class GuardTests(unittest.TestCase):
         raw=json.dumps(unit,separators=(',',':')).encode()
         self.shard='apt-index/detail-'+b+'-'+D.digest(raw)[:16]+'.json'
         write(self.root,self.shard,raw)
-        write(self.root,'manifest.json',{'months':[{'month':202612,'source':'molit','hash':'a'*16}]})
-        write(self.root,D.CATALOG,{'schema':1,'entries':[[id_,'서울','중랑구','상봉동','테스트','1',1,3,[84.95]]],'months':[[202612,'molit',True,True,'a'*16]],'total':1,'buckets':{b:self.shard.split('/')[-1]}})
+        write(self.root,'manifest.json',{'months':[{'month':202612,'source':'molit','count':1,'hash':'a'*16}]})
+        self.totals={'salesInput':1,'salesIndexed':1,'salesExcluded':0,'rentInput':3,'rentIndexed':3,'rentExcluded':0,'rentExcludedGroups':0}
+        write(self.root,D.CATALOG,{'schema':1,'entries':[[id_,'서울','중랑구','상봉동','테스트','1',1,3,[84.95]]],'months':[[202612,'molit',False,False,'a'*16]],'total':1,'buckets':{b:self.shard.split('/')[-1]},'sanitization':{'schema':1,'months':[{'month':202612,**self.totals,'saleReasons':{},'rentReasons':{}}],'totals':self.totals}})
         self.sha=D.seal(self.root,'a'*40,'100','1')
     def tearDown(self):self.tmp.cleanup()
     def get(self,path):return (self.root/path).read_bytes()
@@ -46,7 +47,7 @@ class GuardTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'해시 불일치'):D.seal(self.root,'a'*40,'101','1')
         with self.assertRaisesRegex(ValueError,'해시/크기'):D.check(self.get,self.sha)
     def test_wrong_manifest(self):
-        write(self.root,'manifest.json',{'months':[{'month':202611,'source':'molit','hash':'a'*16}]})
+        write(self.root,'manifest.json',{'months':[{'month':202611,'source':'molit','count':1,'hash':'a'*16}]})
         with self.assertRaisesRegex(ValueError,'계약월/해시'):D.seal(self.root,'a'*40,'101','1')
     def test_wrong_ui_file(self):
         write(self.root,'js/my-ui.js',b'changed')
