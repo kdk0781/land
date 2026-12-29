@@ -84,6 +84,20 @@ def migrate_legacy():
         if target.exists(): continue
         obj={'schema':2,'month':ym,'source':'legacy','fetchedAt':None,'rows':rows}
         validate_month(obj,ym);write_json(target,obj)
+def freshness_metadata(obj,codes):
+    """Independent successful collection timestamps, not attempt timestamps."""
+    out={}
+    for kind in ('trade','rent'):
+        values=[]
+        for code in codes:
+            part=obj.get('districtSlices',{}).get(code,{})
+            try:
+                dt=datetime.fromisoformat(part.get(kind+'At') or '')
+                if dt.tzinfo is not None:values.append(dt)
+            except (ValueError,TypeError):pass
+        out[kind]={'known':len(values),'oldest':min(values).isoformat() if values else None,
+                   'latest':max(values).isoformat() if values else None}
+    return out
 def build_manifest():
     months=[]
     for p in sorted(DATA.glob('??????.json')):
@@ -114,6 +128,7 @@ def build_manifest():
             if m:
                 m['integrity']=audit
                 if obj:
+                    m['freshness']=freshness_metadata(obj,district)
                     c=obj.get('coverage') or {};audit_total['publishedTrade']+=c.get('fresh',0);audit_total['publishedRent']+=c.get('rentFresh',c.get('rentAvailable',0))
                 else:
                     checkpoint=ROOT/'recovery_stage'/f'{ym}.json'

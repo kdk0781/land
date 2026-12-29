@@ -14,7 +14,7 @@ def evidence(kind,part,code,ym):
     ev=part.get(kind+'Audit',{})
     if not isinstance(ev,dict) or ev.get('version')!=VERSION or ev.get('code')!=code or ev.get('month')!=ym or not part.get(kind+'At') or part.get(kind+'Pending') or ev.get('checkedAt')!=part.get(kind+'At'):
         return False
-    if code in ALIASES and ev.get('queryCode') not in (code,ALIASES[code]):return False
+    if ev.get('queryCode') not in (code,ALIASES.get(code,code)):return False
     if code in ALIASES and ym>=202607 and ev.get('queryCode')!=ALIASES[code]:return False
     total=ev.get('apiTotal')
     if type(total)!=int or total<0 or not ev.get('rawHash') or (total==0 and not ev.get('repeatConfirmed')):return False
@@ -26,7 +26,10 @@ def evidence(kind,part,code,ym):
     values=[ev.get(k) for k in ('jeonse','monthlyRent','unmatchedAddress','stored')]
     if any(type(x)!=int or x<0 for x in values):return False
     jeonse,monthly,unmatched,count=values
-    return total==jeonse+monthly and jeonse==stored+unmatched and stored==count and ev.get('storedHash')==rent_hash(stats)
+    # Validate the actual published sale-to-rent join, not just the independent stats hash.
+    lookup={tuple(r[:4]):r[4:] for r in stats}
+    linked=all([r[9],r[14]]==(lookup.get((r[2],r[3],r[13],round(r[4],2)),[0,0]) if r[13] else [0,0]) for r in part.get('rows',[]))
+    return linked and total==jeonse+monthly and jeonse==stored+unmatched and stored==count and ev.get('storedHash')==rent_hash(stats)
 def report(district,parts,ym,details=True):
     grouped=defaultdict(list)
     for code,area in district.items():grouped[area[0]].append(code)
