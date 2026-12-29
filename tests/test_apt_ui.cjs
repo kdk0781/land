@@ -13,13 +13,15 @@ const first='a'.repeat(24),second='b'.repeat(24),data={sales:[[202611,1,84.95,90
 const catalog={schema:1,total:2,months:[[202611,'molit',true,true,'x'],[202612,'molit',true,true,'y']],entries:[[first,'서울','중랑구','상봉동','단지A','1',2,3,[84.95]],[second,'서울','중랑구','상봉동','단지B','2',2,3,[84.95]]],buckets:{}},files={};
 for(const id of [first,second]){const b=A.bucket(id),blob=Buffer.from(JSON.stringify({schema:1,units:{[id]:data}})),hash=crypto.createHash('sha256').update(blob).digest('hex').slice(0,16),p='detail-'+b+'-'+hash+'.json';catalog.buckets[b]=p;files[p]=blob}
 files['catalog.json']=Buffer.from(JSON.stringify(catalog));
-const requests=[],location={href:'https://example.test/js/apt.html',search:''};
-const ctx=vm.createContext({AptInsight:A,console,URL,URLSearchParams,TextDecoder,AbortSignal,crypto:crypto.webcrypto,document:{documentElement:{dataset:{theme:'light'}},getElementById:k=>elems[k],createElement:t=>new Elem(t)},Option:function(t,v){this.textContent=t;this.value=String(v)},MutationObserver:class{observe(){}},ResizeObserver:class{observe(){}},window:{addEventListener(){}},localStorage:{setItem(){}},navigator:{},location,matchMedia:()=>({matches:false}),setTimeout:fn=>{fn();return 1},clearTimeout(){},fetch:async path=>{const key=path.split('/').at(-1);requests.push(key);const b=files[key];return {ok:!!b,arrayBuffer:async()=>b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)}}});
+let saved=null;const requests=[],location={href:'https://example.test/js/apt.html',search:''};
+const ctx=vm.createContext({AptInsight:A,console,URL,URLSearchParams,TextDecoder,AbortSignal,crypto:crypto.webcrypto,document:{documentElement:{dataset:{theme:'light'}},getElementById:k=>elems[k],createElement:t=>new Elem(t)},Option:function(t,v){this.textContent=t;this.value=String(v)},MutationObserver:class{observe(){}},ResizeObserver:class{observe(){}},window:{addEventListener(){}},localStorage:{getItem:()=>saved,setItem:(k,v)=>{saved=v}},navigator:{},location,matchMedia:()=>({matches:false}),setTimeout:fn=>{fn();return 1},clearTimeout(){},fetch:async path=>{const key=path.split('/').at(-1);requests.push(key);const b=files[key];return {ok:!!b,arrayBuffer:async()=>b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)}}});
 const wait=()=>new Promise(r=>setTimeout(r,20)),text=e=>[e.textContent,...(e.children||[]).map(text)].join(' ');
 (async()=>{
+ vm.runInContext(fs.readFileSync('js/my-core.js','utf8'),ctx);
  vm.runInContext(fs.readFileSync('js/apt-ui.js','utf8'),ctx);
  await wait();assert.deepEqual(requests,['catalog.json']);assert.equal(elems.results.children.length,2);
  await elems.results.children[0].children[0].onclick();assert.equal(elems.detail.hidden,false);assert.equal(elems.kpis.children.length,9);assert.match(text(elems.kpis),/9.00억/);assert.match(text(elems.kpis),/6.00억/);
+ elems['my-save'].onclick();assert.match(elems['my-save'].textContent,/관심 해제/);assert.match(elems['my-open'].href,/my.html/);assert.equal(JSON.parse(saved).favorites.length,1);assert.equal(JSON.parse(saved).recent.length,1);
  await elems['add-primary'].onclick();assert.match(text(elems.compare),/단지A/);await elems.results.children[1].children[1].onclick();assert.match(text(elems.compare),/단지B/);assert.equal(requests.filter(x=>x.startsWith('detail-')).length,2);
  elems.query.value='없는단지';elems.query.listeners.input();assert.match(text(elems.results),/검색 결과가 없습니다/);
  await elems.refresh.onclick();assert.match(text(elems.compare),/단지A/);assert.match(text(elems.compare),/단지B/);
