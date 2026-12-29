@@ -12,7 +12,7 @@ async function run(){
  if(busy)return;started=true;busy=true;button.disabled=true;result.textContent='단지 목록과 상세 파일 공개 상태 확인 중…';meta.textContent='';
  try{
  const markerBytes=await get('deploy_status.json'),m=json(markerBytes);
- if(m.schema!==1||m.version!=='2.9'||m.state!=='artifact-verified'||!Number.isInteger(m.total)||m.total<=0||!m.files||!m.shards)throw Error('현재 버전의 배포 식별 파일이 없습니다.');
+ if(m.schema!==1||m.version!=='3.0'||m.state!=='artifact-verified'||!Number.isInteger(m.total)||m.total<=0||!m.files||!m.shards)throw Error('현재 버전의 배포 식별 파일이 없습니다.');
  const c=json(await verify('apt-index/catalog.json',m.files['apt-index/catalog.json']));
  if(c.schema!==1||c.total!==m.total||!Array.isArray(c.entries)||c.entries.length!==c.total||!c.buckets||Object.keys(c.buckets).length!==m.shardCount||Object.keys(m.shards).length!==m.shardCount)throw Error('단지 목록 형식 또는 개수 불일치');
  const paths=Object.values(c.buckets).map(f=>'apt-index/'+f);
@@ -20,11 +20,11 @@ async function run(){
  const path=paths[Math.floor(paths.length/2)],shard=json(await verify(path,m.shards[path]));
  if(shard.schema!==1||!shard.units||!Object.keys(shard.units).length)throw Error('상세 파일 내용 오류');
  await verify('manifest.json',m.files['manifest.json']);
- await Promise.all(['js/apt.html','js/my.html','js/my-ui.js','js/apt-ui.js'].map(p=>verify(p,m.files[p])));
+ await Promise.all(['js/apt.html','js/my.html','js/my-ui.js','js/apt-ui.js','js/map.html','js/map-core.js','js/map-ui.js','css/map-intel.css'].map(p=>verify(p,m.files[p])));
  await verify('apt-index/market.json',m.files['apt-index/market.json']);
  const again=await get('deploy_status.json');
  if(new TextDecoder().decode(again)!==new TextDecoder().decode(markerBytes))throw Error('검사 중 다른 배포가 공개됐습니다.');
- result.textContent='공개 배포 검사 통과 · 단지 '+m.total.toLocaleString('ko-KR')+'개 · 상세 '+m.shardCount+'개 중 1개 표본 및 주요 화면 확인 · 지역 시장 인덱스 정상';
+ result.textContent='공개 배포 검사 통과 · 단지 '+m.total.toLocaleString('ko-KR')+'개 · 상세 '+m.shardCount+'개 중 1개 표본 및 주요 화면 확인 · 지역 시장 인덱스 및 지도 화면 정상';
  meta.textContent='빌드 시각 '+new Date(m.builtAt).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' · 실행 ID '+m.runId+' · 전체 상세 파일은 Actions에서 배포 전 검증합니다.'+IndexRecovery.sanitizationText(c);
  }catch(e){
  const reason=e.message;

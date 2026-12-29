@@ -39,7 +39,7 @@ async function load(){
   let p;
   try{
    const marker=parse(await bytes('../deploy_status.json'+q)),record=marker.files?.[path];
-   if(marker.state!=='artifact-verified'||marker.version!=='2.9'||marker.files?.['manifest.json']?.sha256!==ms||!shaRE.test(record?.sha256)||!shaRE.test(marker.files?.['apt-index/catalog.json']?.sha256))throw Error('현재 배포 식별 자료 불일치');
+   if(marker.state!=='artifact-verified'||marker.version!=='3.0'||marker.files?.['manifest.json']?.sha256!==ms||!shaRE.test(record?.sha256)||!shaRE.test(marker.files?.['apt-index/catalog.json']?.sha256))throw Error('현재 배포 식별 자료 불일치');
    const b=await bytes('../'+path+q);
    if(await hash(b)!==record.sha256||b.byteLength!==record.bytes)throw Error('시장 인덱스 해시 불일치');
    p=parse(b);if(p.manifestSha!==ms||p.catalogSha!==marker.files['apt-index/catalog.json'].sha256)throw Error('시장 원본 불일치');
@@ -56,7 +56,7 @@ async function load(){
   if(compact){renderCompact();return}
   const qp=new URLSearchParams(location.search),oldS=get('mi-sido').value||qp.get('mi_sido')||'',oldG=get('mi-gu').value||qp.get('mi_gu')||'';
   options('mi-sido',[...data.map.values()].filter(r=>r.sido&&!r.gu).map(x=>x.sido),'전국',oldS);
-  cities(oldG);get('mi-content').hidden=false;render();
+  cities(oldG);if(!root.dataset.queryApplied){const area=qp.get('mi_area'),period=qp.get('mi_period');if(C.bands.includes(area))get('mi-area').value=area;if(['1','3'].includes(period))get('mi-period').value=period;root.dataset.queryApplied='true'}get('mi-content').hidden=false;render();
  }catch(e){liveEl.textContent='시장 자료 확인 실패: '+e.message+' · 기존 MARKET LAB 및 DATA GUARD는 계속 이용할 수 있습니다.'}
  finally{loading=false;if(!compact)get('mi-load').disabled=false}
 }
