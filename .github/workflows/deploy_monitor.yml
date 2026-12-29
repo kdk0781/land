@@ -1,0 +1,68 @@
+name: RealDash — DEPLOY GUARD Monitor
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: read
+  actions: write
+concurrency:
+  group: realdash-deploy-monitor
+  cancel-in-progress: false
+jobs:
+  monitor:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Check publishing source
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/pages" > "$RUNNER_TEMP/pages-metadata.json"
+          python deploy_guard.py source --metadata "$RUNNER_TEMP/pages-metadata.json"
+      - name: Verify public deployment against current repository
+        id: probe
+        continue-on-error: true
+        env:
+          PAGE_URL: ${{ steps.source.outputs.base_url }}
+        run: |
+          python deploy_guard.py probe --base-url "$PAGE_URL" --repo . --attempts 2 --delay 15
+      - name: Queue recovery only when collection and deployment are idle
+        if: steps.probe.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Check all active states, not merely first page of completed runs.
+          active=0
+          for state in queued in_progress waiting pending requested; do
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/data_pipeline.yml/runs?branch=main&status=$state&per_page=1" --jq '.total_count')
+            [[ "$count" =~ ^[0-9]+$ ]] || exit 1
+            active=$((active + count))
+          done
+          if [[ "$active" -gt 0 ]]; then
+            echo "## DEPLOY GUARD — 기존 수집/배포 작업 진행 또는 대기 중. 중복 복구 요청하지 않음." >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::기존 작업 종료 후 다음 감시에서 재확인합니다."
+            exit 0
+          fi
+          # Recheck main: never dispatch based on a checkout overtaken by a new push.
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$current" != "$(git rev-parse HEAD)" ]]; then
+            echo "::warning::새 main 커밋 감지. 다음 감시에서 재확인합니다."
+            exit 0
+          fi
+          # Dispatch the existing serialized publishing workflow. No MOLIT calls, Git push or collection mutation.
+          gh workflow run data_pipeline.yml --ref main -f operation=deploy-guard
+          echo "## DEPLOY GUARD — 자동 복구 요청 전송 완료 (복구 성공 여부는 해당 실행의 공개 검증 결과 확인)" >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice::읽기 전용 deploy-guard 실행 요청 완료"

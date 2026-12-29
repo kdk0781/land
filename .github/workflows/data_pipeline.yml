@@ -19,6 +19,8 @@ on:
       - data_integrity.py
       - update_all.py
       - build_apt_index.py
+      - deploy_guard.py
+      - '.github/workflows/deploy_monitor.yml'
       - districts.json
       - '.github/workflows/data_pipeline.yml'
   schedule:
@@ -27,9 +29,9 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: 'check-api=인증 / fast=이번달 매매 / collect=최근 수집 / backfill=기간 복구 / repair=DATA INTEGRITY (누락·검증 대기) / deploy=기존자료 배포'
+        description: 'check-api=인증 / fast=이번달 매매 / collect=최근 수집 / backfill=기간 복구 / repair=DATA INTEGRITY (누락·검증 대기) / deploy=기존자료 배포 / deploy-guard=읽기 전용 배포 복구'
         type: choice
-        options: [check-api, fast, collect, backfill, repair, deploy]
+        options: [check-api, fast, collect, backfill, repair, deploy, deploy-guard]
         default: collect
       from_month:
         description: '복구 시작 YYYYMM (비워두면 자동)'
@@ -92,11 +94,13 @@ jobs:
           sys.exit(1 if failed else 0)
           PYCODE
   build:
-    if: github.event_name != 'workflow_dispatch' || inputs.operation != 'check-api' 
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.operation != 'check-api')
     runs-on: ubuntu-latest
     timeout-minutes: 110
     outputs:
       collect_outcome: ${{ steps.collect.outcome }}
+      marker_sha: ${{ steps.seal.outputs.marker_sha }}
+      source_sha: ${{ steps.seal.outputs.source_sha }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -107,6 +111,7 @@ jobs:
           python-version: '3.11'
       - name: Restore unpublished recovery backups
         id: restore
+        if: inputs.operation != 'deploy-guard'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -125,10 +130,12 @@ jobs:
             python recovery_backup.py restore "$target"
           done < "$RUNNER_TEMP/realdash-artifacts.tsv"
       - name: Rebuild missing monthly data from original CSV
+        if: inputs.operation != 'deploy-guard'
         run: python update_all.py
       - name: Validate source and optional unit tests
         run: |
-          python -m py_compile fetch_data.py update_all.py recovery_journal.py recovery_backup.py smart_validation.py data_integrity.py build_apt_index.py
+          python -m py_compile fetch_data.py update_all.py recovery_journal.py recovery_backup.py smart_validation.py data_integrity.py build_apt_index.py deploy_guard.py
+          node --check js/deploy-guard-ui.js
           node --check js/script.js
           node --check js/apt-core.js
           node --check js/apt-ui.js
@@ -229,9 +236,10 @@ jobs:
                       print(f"| {m['month']} | {m.get('trade', '미확인')} | {m.get('rent', '미확인')} |")
           PYCODE
       - name: Validate manifest and all snapshots
+        if: inputs.operation != 'deploy-guard'
         run: python update_all.py
       - name: Commit verified data with safe retry
-        if: success() && steps.backup_upload.outcome == 'success'
+        if: success() && inputs.operation != 'deploy-guard' && steps.backup_upload.outcome == 'success'
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -259,10 +267,18 @@ jobs:
           done
           echo "::error::커밋 충돌 또는 권한 오류 — Actions Artifacts에 데이터 백업 보존. 다음 실행에서 자동 복원합니다."
           exit 1
+      - name: Check Pages publishing source (after data backup and commit)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/pages" > "$RUNNER_TEMP/pages-metadata.json"
+          python deploy_guard.py source --metadata "$RUNNER_TEMP/pages-metadata.json"
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
       - name: Build static Pages artifact
         run: |
+          rm -rf _site
           mkdir -p _site
           cp index.html 404.html manifest.json _site/
           cp -r css js data _site/
@@ -271,19 +287,99 @@ jobs:
           if [[ -f collection_status.json ]]; then cp collection_status.json _site/; fi
           touch _site/.nojekyll
           du -sh _site
+      - name: DEPLOY GUARD — seal verified static artifact
+        id: seal
+        run: |
+          set -euo pipefail
+          python deploy_guard.py seal --root _site --commit "$(git rev-parse HEAD)" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.redeployment.outputs.page_url || steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.build.outputs.source_sha }}
+          persist-credentials: false
+      - name: Check source and ensure artifact is not superseded
+        id: preflight
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_COMMIT: ${{ needs.build.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/pages" > "$RUNNER_TEMP/pages-metadata.json"
+          python deploy_guard.py source --metadata "$RUNNER_TEMP/pages-metadata.json"
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$current" != "$EXPECTED_COMMIT" ]]; then
+            echo "::error::새 main 커밋이 존재합니다. 과거 아티팩트는 배포하지 않습니다. 최신 실행을 기다리세요."
+            exit 1
+          fi
       - name: Deploy verified artifact
         id: deployment
+        continue-on-error: true
         uses: actions/deploy-pages@v4
+      - name: DEPLOY GUARD — verify live site and delayed overwrite
+        id: verify
+        if: steps.deployment.outcome == 'success'
+        continue-on-error: true
+        env:
+          PAGE_URL: ${{ steps.preflight.outputs.base_url }}
+          MARKER_SHA: ${{ needs.build.outputs.marker_sha }}
+        run: |
+          python deploy_guard.py probe --base-url "$PAGE_URL" --expected "$MARKER_SHA" --attempts 4 --delay 15 --stable 40
+      - name: Confirm recovery is safe
+        id: retry_check
+        if: steps.preflight.outcome == 'success' && (steps.deployment.outcome != 'success' || steps.verify.outcome != 'success')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_COMMIT: ${{ needs.build.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/pages" > "$RUNNER_TEMP/pages-metadata.json"
+          python deploy_guard.py source --metadata "$RUNNER_TEMP/pages-metadata.json"
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          [[ "$current" == "$EXPECTED_COMMIT" ]] || { echo "::error::새 커밋 존재: 구버전 재배포 중단"; exit 1; }
+          echo "::warning::공개 배포 오류 감지. 같은 검증된 아티팩트로 1회 재배포합니다."
+      - name: DEPLOY GUARD — redeploy same validated artifact once
+        id: redeployment
+        if: steps.retry_check.outcome == 'success'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: Verify recovered public deployment
+        id: reverify
+        if: steps.redeployment.outcome == 'success'
+        continue-on-error: true
+        env:
+          PAGE_URL: ${{ steps.retry_check.outputs.base_url }}
+          MARKER_SHA: ${{ needs.build.outputs.marker_sha }}
+        run: |
+          python deploy_guard.py probe --base-url "$PAGE_URL" --expected "$MARKER_SHA" --attempts 4 --delay 15 --stable 40
+      - name: DEPLOY GUARD final result
+        if: always()
+        env:
+          FIRST: ${{ steps.verify.outcome }}
+          SECOND: ${{ steps.reverify.outcome }}
+        run: |
+          if [[ "$FIRST" == success ]]; then
+            echo "## DEPLOY GUARD — 정상 배포 확인" >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$SECOND" == success ]]; then
+            echo "## DEPLOY GUARD — 자동 재배포 복구 완료" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "## DEPLOY GUARD — 배포 검증 실패 / 정기 감시에서 재확인" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::공개 사이트 검증 미완료. Pages Source와 배포 로그 확인 필요."
+            exit 1
+          fi
   collection-report:
     needs: [build, deploy]
     if: always() && needs.build.result == 'success' && needs.deploy.result == 'success' && needs.build.outputs.collect_outcome == 'failure'
