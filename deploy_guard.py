@@ -16,7 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = '2.9'
+VERSION = '3.0'
 MARKER = 'deploy_status.json'
 CATALOG = 'apt-index/catalog.json'
 from build_market_index import MARKET, validate as validate_market
@@ -29,6 +29,7 @@ REQUIRED = (
     'css/apt.css', 'css/my.css', 'css/signal.css', 'css/lab.css',
     'css/style.css', 'css/lab-bridge.css', 'js/market-intel-core.js',
     'js/market-intel-ui.js', 'css/market-intel.css',
+    'js/map.html', 'js/map-core.js', 'js/map-ui.js', 'css/map-intel.css',
 )
 ICONS = ('ico/favicon.ico', 'ico/favicon-32.png', 'ico/apple-touch-icon.png')
 HEX = re.compile(r'[0-9a-f]{64}')
@@ -194,7 +195,7 @@ def downloader(base):
     opener=urllib.request.build_opener(NoRedirect())
     def get(path):
         url=base+path+'?rdguard='+str(time.time_ns())
-        req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','Pragma':'no-cache','Accept-Encoding':'identity','User-Agent':'RealDash-Deploy-Guard/2.9'})
+        req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','Pragma':'no-cache','Accept-Encoding':'identity','User-Agent':'RealDash-Deploy-Guard/3.0'})
         try:
             with opener.open(req,timeout=20) as r:
                 require(r.status==200,f'HTTP {r.status}: {path}')

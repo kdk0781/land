@@ -1,9 +1,233 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="ko" data-suite="realdash">
 <head>
-<meta charset="UTF-8">
-<meta http-equiv="refresh" content="0; url=./index.html">
-<script>window.location.replace('./index.html');</script>
+    <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0d1117">
+    <title>RealDash — 아파트 실거래 분석</title>
+    <link rel="stylesheet" href="css/style.css?v=2.0">
+    <script src="js/script.js?v=2.7" defer></script>
+    <link rel="stylesheet" href="css/lab-bridge.css?v=2.4">
+    <script src="js/lab-bridge.js?v=2.4" defer></script>
+	<script>
+        let savedTheme; try { savedTheme = localStorage.getItem('theme'); } catch {}
+        if (savedTheme === 'dark' || (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+            document.documentElement.setAttribute('data-theme', 'dark');
+        } else {
+            document.documentElement.setAttribute('data-theme', 'light');
+        }
+    </script>
+<style>@media(min-width:1000px){.insight-panel{grid-template-columns:repeat(5,minmax(0,1fr))}}#live-status{padding-top:0;padding-bottom:.35rem}</style>
+<link rel="stylesheet" href="css/suite.css?v=2.8">
+<script src="js/suite.js?v=2.7" defer></script>
+<link rel="icon" type="image/x-icon" href="ico/favicon.ico?v=1">
+<link rel="icon" type="image/png" sizes="32x32" href="ico/favicon-32.png?v=1">
+<link rel="apple-touch-icon" sizes="180x180" href="ico/apple-touch-icon.png?v=1">
+<link rel="stylesheet" href="css/map-intel.css?v=3.0">
 </head>
-<body></body>
+<body id="top">
+
+<!-- 로더 -->
+<div id="loader">
+    <div class="loader-spinner"></div>
+    <div class="loader-bar"><div class="loader-bar-fill"></div></div>
+    <p class="loader-text">데이터 로드 중...</p>
+    <p class="loader-hint">월별 실거래 파일과 데이터 상태를 확인합니다</p>
+</div>
+
+<!-- 헤더 -->
+<header class="app-header">
+    <div class="header-inner">
+        <div class="header-top rd-suite-top">
+            <a class="rd-suite-brand" href="index.html"><span class="rd-suite-mark" aria-hidden="true">R</span><span class="rd-suite-name">RealDash</span></a><nav class="rd-suite-nav" aria-label="서비스 메뉴"><a data-suite-page="realdash" href="index.html" class="is-current" aria-current="page">실거래 시세표</a><a data-suite-page="signal" href="js/signal.html">LAND SIGNAL</a><a id="lab-link" data-suite-page="lab" href="js/lab.html">MARKET LAB</a><a data-suite-page="apt" href="js/apt.html">APT INSIGHT</a><a data-suite-page="my" href="js/my.html">MY INSIGHT</a><a data-suite-page="map" href="js/map.html">MAP INTELLIGENCE</a><a data-suite-page="guard" href="js/signal.html#data-guard">DATA GUARD</a></nav>
+            <div class="rd-suite-actions header-right">
+                <div class="data-count"><span id="total-count">0</span> 건</div>
+                <button id="theme-toggle" class="refresh-btn rd-suite-icon" type="button" aria-label="테마 변경" title="테마 변경">☾</button>
+                <button class="refresh-btn rd-suite-action" id="manual-calc" type="button" title="직접 계산기">계산</button>
+                <button class="refresh-btn rd-suite-icon" id="refresh-data" type="button" aria-label="최신 데이터 확인" title="최신 데이터 확인">↻</button>
+            </div>
+        </div>
+        <div class="status-line" id="data-status" role="status">데이터 상태 확인 중</div><div id="live-status" class="status-line" aria-live="polite">최신 공개자료 확인 중</div>
+        <div class="tab-bar" aria-label="시세표 분석 메뉴">
+            <button class="tab-btn active" data-mode="latest"><span>⚡</span> 최신 거래</button>
+            <button class="tab-btn" data-mode="new_seen"><span>◷</span> 새로 확인된 거래</button>
+            <button class="tab-btn" data-mode="volume"><span>🔥</span> 거래량</button>
+            <button class="tab-btn" data-mode="top_price"><span>👑</span> 최고가</button>
+            <button class="tab-btn" data-mode="gap_invest"><span>🎯</span> 전세 끼고 매수</button>
+            <button class="tab-btn" data-mode="high"><span>↗</span> 기간 내 최고가</button>
+            <button class="tab-btn" data-mode="drop"><span>↘</span> 이전 최고가 대비 하락</button>
+            <button class="tab-btn" data-mode="cancel"><span>⊘</span> 해제 거래</button>
+            <button class="tab-btn" data-mode="trend"><span>▥</span> 시장 동향</button>
+            <button class="tab-btn" data-mode="region"><span>▦</span> 지역 히트맵</button>
+            <button class="tab-btn" data-mode="watch"><span>☆</span> 관심·비교</button>
+        </div>
+    </div>
+</header>
+
+<!-- 통계 + 날짜필터 -->
+<div class="stats-wrap">
+    <div class="stats-filter-inner">
+        <div class="stats-row">
+            <div class="stat-item"><div class="stat-label">평균 매매가</div><div class="stat-value" id="stat-avg">—</div></div>
+            <div class="stat-div"></div>
+            <div class="stat-item"><div class="stat-label">중간 매매가(중위가)</div><div class="stat-value" id="stat-med">—</div></div>
+            <div class="stat-div"></div>
+            <div class="stat-item"><div class="stat-label">최고 매매가</div><div class="stat-value up" id="stat-max">—</div></div>
+        </div>
+        <div class="date-filter-row">
+            <div class="date-filter-group">
+                <label class="date-label">거래기간</label>
+                <div class="date-inputs">
+                    <input type="month" id="date-from" class="date-input">
+                    <span class="date-sep">~</span>
+                    <input type="month" id="date-to" class="date-input">
+                </div>
+            </div>
+            <div class="rd-tools"><button id="reset-date" class="rd-btn">최근 3개월</button><button id="lab-six" class="rd-btn">6개월</button><button id="lab-year" class="rd-btn">12개월</button><button id="export-csv" class="rd-btn">CSV 저장</button></div><span id="date-error" class="date-error" role="status"></span>
+        </div>
+    </div>
+</div>
+
+<!-- 필터 -->
+<div class="filter-wrap">
+    <div class="filter-inner">
+        <select id="sido-select" class="f-select"><option value="all">전체 시/도</option></select>
+        <select id="gu-select"   class="f-select" disabled><option value="all">전체 구</option></select>
+        <select id="dong-select" class="f-select" disabled><option value="all">전체 동</option></select>
+        <input type="search" id="search-input" placeholder="🔍 아파트명 검색" class="f-input" aria-label="아파트명 검색">
+        <select id="area-select" class="f-select" aria-label="면적 필터"><option value="all">전체 면적</option><option value="small">60㎡ 미만</option><option value="mid">60~85㎡</option><option value="large">85㎡ 초과</option></select>
+    </div>
+    <div class="rd-quick-actions"><button id="lab-clear" class="rd-btn">필터 초기화</button><a id="lab-scope" class="rd-btn" href="js/lab.html">현재 조건으로 상세 분석 ↗</a><span id="lab-filter-count" aria-live="polite"></span></div>
+</div>
+
+<!-- 카드 그리드 -->
+<main class="main-wrap">
+    <div id="market-insights" class="insight-panel" aria-live="polite"></div>
+    <div id="analysis-panel" class="analysis-panel" hidden></div>
+    <div class="card-grid" id="card-grid"></div>
+    <button id="more-btn" class="rd-btn more-btn" hidden>더 보기</button>
+    <footer class="rd-common-footer" aria-label="서비스 정보">
+  <div class="rd-footer-grid"><div class="rd-footer-brand"><a href="index.html"><span class="rd-suite-mark" aria-hidden="true">R</span><strong>RealDash</strong></a><p>국토교통부 실거래 공개자료 기반</p><p>계약일 기준으로 조회합니다. 해제 여부는 수집 시점 기준입니다.</p></div>
+  <nav aria-label="서비스 바로가기"><h3>서비스</h3><a href="index.html">실거래 시세표</a><a href="js/signal.html">LAND SIGNAL</a><a href="js/lab.html">MARKET LAB</a><a href="js/apt.html">APT INSIGHT</a><a href="js/my.html">MY INSIGHT</a><a href="js/map.html">MAP INTELLIGENCE</a><a href="js/signal.html#data-guard">DATA GUARD</a></nav>
+  <nav aria-label="공식 데이터 출처"><h3>공식 데이터</h3><a href="https://www.data.go.kr/data/15126468/openapi.do" target="_blank" rel="noopener">아파트 매매 API</a><a href="https://www.data.go.kr/data/15126474/openapi.do" target="_blank" rel="noopener">아파트 전월세 API</a><a href="https://rt.molit.go.kr/" target="_blank" rel="noopener">국토교통부 실거래가 공개시스템</a></nav></div>
+  <div class="rd-footer-bottom"><span>RealDash v3.0 · MAP INTELLIGENCE</span><span>수집률·검증률은 공개 API 기준이며 전체 신고 거래를 보장하지 않습니다.</span><button type="button" class="rd-footer-top" data-rd-top>맨 위로 ↑</button></div>
+</footer>
+</main>
+
+<!-- 맨 위로 버튼 -->
+<button id="scroll-top-btn" onclick="window.scrollTo({top:0,behavior:'smooth'})">↑</button>
+<script>
+(function(){
+    const btn=document.getElementById('scroll-top-btn');
+    window.addEventListener('scroll',()=>btn.classList.toggle('visible',window.scrollY>300),{passive:true});
+})();
+</script>
+
+
+<!-- ═══ 거래이력 모달 ═══════════════════════════════════ -->
+<div id="history-modal" class="modal-overlay">
+    <div class="modal-sheet">
+        <div class="modal-handle"></div>
+        <div class="modal-header">
+            <div>
+                <div class="modal-title" id="history-apt-name">—</div>
+                <div class="modal-sub"  id="history-region"></div>
+            </div>
+            <button class="modal-close" onclick="closeModal('history-modal')">✕</button>
+        </div>
+        <div class="modal-body" id="history-list"></div>
+    </div>
+</div>
+
+
+<!-- ═══ 대출/취득세/중개수수료 모달 ══════════════════════ -->
+<div id="dsr-modal" class="modal-overlay">
+    <div class="modal-sheet">
+        <div class="modal-handle"></div>
+
+        <div class="modal-header">
+            <div>
+                <div class="modal-title">부동산 계산기</div>
+                <div class="modal-sub" id="modal-apt-name"></div>
+            </div>
+            <button class="modal-close" onclick="closeModal('dsr-modal')">✕</button>
+        </div>
+
+        <div class="modal-tabs">
+            <div class="modal-tab active" data-tab="loan">💰 대출한도</div>
+            <div class="modal-tab" data-tab="tax">🏛️ 취득세</div>
+            <div class="modal-tab" data-tab="fee">🤝 중개수수료</div>
+        </div>
+
+        <div class="modal-body">
+
+            <!-- 매매 가격 + 규제 뱃지 -->
+            <div class="form-group">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.35rem">
+                    <label class="form-label">매매 가격 (만원)</label>
+                    <span id="modal-reg-badge" class="reg-badge-modal free"></span>
+                </div>
+                <input type="number" id="calc-price" class="form-input" min="0">
+            </div>
+
+            <!-- ── 대출한도 패널 ── -->
+            <div id="panel-loan" class="modal-panel">
+                <div class="form-group">
+                    <label class="form-label">연간 소득 (만원)</label>
+                    <input type="number" id="calc-income" value="6000" class="form-input">
+                </div>
+                <div class="form-grid" style="margin-bottom:.75rem">
+                    <div>
+                        <label class="form-label">기본 금리 (%)</label>
+                        <input type="number" id="calc-base-rate" value="4.0" step="0.1" class="form-input">
+                    </div>
+                    <div><label class="form-label">스트레스 금리 가정 (%p)</label><input type="number" id="calc-stress" class="form-input" value="1.5" min="0" step="0.1"></div>
+                </div>
+                <div class="form-grid">
+                    <div><label class="form-label">LTV 가정 (%)</label><input id="calc-ltv" type="number" class="form-input" value="40" min="0" max="100"></div>
+                    <div><label class="form-label">DSR 가정 (%)</label><input id="calc-dsr" type="number" class="form-input" value="40" min="0" max="100"></div>
+                    <div><label class="form-label">기간 (년)</label><input id="calc-years" type="number" class="form-input" value="30" min="1" max="50"></div>
+                    <div><label class="form-label">기존 연간 원리금 (만원)</label><input id="calc-debt" type="number" class="form-input" value="0" min="0"></div>
+                    <div><label class="form-label">추가 한도 (만원, 0=미적용)</label><input id="calc-cap" type="number" class="form-input" value="0" min="0"></div>
+                </div>
+                <div class="result-box"><div class="result-label">가정 입력 기준 대출 한도 추정</div><div class="result-value" id="calc-result">—</div><div class="result-cash" id="calc-cash">—</div><div class="result-cash" id="calc-payment">—</div></div>
+                <div class="notice-box">입력한 가정을 적용한 참고 계산입니다. 실제 대출 가능 여부와 규제·은행 심사·KB 시세는 금융기관에서 확인하세요.</div>
+            </div>
+
+            <!-- ── 취득세 패널 ── -->
+            <div id="panel-tax" class="modal-panel hidden">
+                <div class="form-grid">
+                  <div><label class="form-label">취득세율 가정 (%)</label><input id="calc-tax-rate" type="number" class="form-input" value="1" min="0" max="100" step=".01"></div>
+                  <div><label class="form-label">지방교육세율 (매매가 대비 %)</label><input id="calc-edu-rate" type="number" class="form-input" value=".1" min="0" step=".01"></div>
+                  <div><label class="form-label">농어촌특별세율 (%)</label><input id="calc-special-rate" type="number" class="form-input" value="0" min="0" step=".01"></div>
+                  <div><label class="form-label">감면액 가정 (만원)</label><input id="calc-discount" type="number" class="form-input" value="0" min="0"></div>
+                </div>
+                <div class="calc-box">
+                    <div class="calc-row"><span class="calc-row-label">취득세</span><span class="calc-row-value" id="tax-acquisition">—</span></div>
+                    <div class="calc-row"><span class="calc-row-label">지방교육세</span><span class="calc-row-value" id="tax-edu">—</span></div>
+                    <div class="calc-row"><span class="calc-row-label">농어촌특별세</span><span class="calc-row-value" id="tax-special">—</span></div>
+                    <div class="calc-row discount"><span class="calc-row-label">감면액</span><span class="calc-row-value" id="tax-discount" style="color:var(--green)">-</span></div>
+                    <div class="calc-row total"><span class="calc-row-label">합계</span><span class="calc-row-value" id="tax-total">—</span></div>
+                </div>
+                <div style="text-align:center;font-size:.67rem;font-weight:700;color:var(--text3);margin-top:.5rem" id="tax-rate-note"></div>
+                <div class="notice-box">세율과 감면은 사용자가 입력한 가정입니다. 주택 수·면적·지역·취득일 등에 따라 달라지므로 위택스 또는 관할 지자체에서 확인하세요.</div>
+            </div>
+
+            <!-- ── 중개수수료 패널 ── -->
+            <div id="panel-fee" class="modal-panel hidden">
+                <div class="form-grid"><div><label class="form-label">요율 가정 (%)</label><input id="calc-fee-rate" class="form-input" type="number" value=".4" min="0" step=".01"></div><div><label class="form-label">한도(만원, 0=미적용)</label><input id="calc-fee-cap" class="form-input" type="number" value="0" min="0"></div><div><label class="form-label">VAT 가정 (%)</label><input id="calc-vat" class="form-input" type="number" value="10" min="0" step=".1"></div></div>
+                <div class="calc-box">
+                    <div class="calc-row"><span class="calc-row-label">적용 요율</span><span class="calc-row-value" id="fee-rate">—</span></div>
+                    <div class="calc-row"><span class="calc-row-label">중개수수료</span><span class="calc-row-value" id="fee-amount">—</span></div>
+                    <div class="calc-row"><span class="calc-row-label">부가가치세</span><span class="calc-row-value" id="fee-vat">—</span></div>
+                    <div class="calc-row total"><span class="calc-row-label">합계 (VAT 포함)</span><span class="calc-row-value" id="fee-total" style="color:var(--green)">—</span></div>
+                </div>
+                <div class="notice-box">실제 요율·상한·부가세는 지역 조례와 중개계약 및 사업자 유형에 따라 확인해야 합니다.</div>
+            </div>
+
+        </div><!-- /modal-body -->
+    </div>
+</div>
+
+</body>
 </html>
