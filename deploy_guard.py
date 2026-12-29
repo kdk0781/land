@@ -3,6 +3,7 @@ No writes to repository snapshots, no API collection, no Pages settings mutation
 """
 import argparse
 import concurrent.futures
+from collections import Counter
 import datetime
 import hashlib
 import json
@@ -15,7 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = '2.8.2'
+VERSION = '2.8.3'
 MARKER = 'deploy_status.json'
 CATALOG = 'apt-index/catalog.json'
 REQUIRED = (
@@ -57,6 +58,24 @@ def local(root, path):
     require(0 < len(data) <= MAX_BYTES, f'파일 크기 오류: {path}')
     return data
 
+AUDIT_FIELDS=('salesInput','salesIndexed','salesExcluded','rentInput','rentIndexed','rentExcluded','rentExcludedGroups')
+REASONS={'not_numeric','not_finite','non_positive','out_of_range','rounding_out_of_range'}
+
+def sanitizer_audit(c):
+    a=c.get('sanitization')
+    require(isinstance(a,dict) and a.get('schema')==1 and isinstance(a.get('months'),list),'면적 검증 보고서 없음')
+    rows=a['months']; total=a.get('totals')
+    require(all(isinstance(m,dict) for m in rows) and [m.get('month') for m in rows]==[m[0] for m in c['months']],'면적 보고서 계약월 불일치')
+    for m in rows:
+        require(all(type(m.get(k)) is int and m[k]>=0 for k in AUDIT_FIELDS),'면적 검증 건수 오류')
+        require(m['salesInput']==m['salesIndexed']+m['salesExcluded'] and m['rentInput']==m['rentIndexed']+m['rentExcluded'] and m['rentExcludedGroups']<=m['rentExcluded'],'면적 검증 건수 합계 오류')
+        for name,count in (('saleReasons','salesExcluded'),('rentReasons','rentExcluded')):
+            v=m.get(name)
+            require(isinstance(v,dict) and set(v)<=REASONS and all(type(n) is int and n>0 for n in v.values()) and sum(v.values())==m[count],'면적 제외 사유 합계 오류')
+    require(isinstance(total,dict) and all(type(total.get(k)) is int and total[k]==sum(m[k] for m in rows) for k in AUDIT_FIELDS),'면적 검증 전체 건수 오류')
+    require(total['salesIndexed']==sum(e[6] for e in c['entries']) and total['rentIndexed']==sum(e[7] for e in c['entries']),'면적 검증 인덱스 건수 불일치')
+    return rows
+
 def catalog_structure(c):
     require(isinstance(c,dict) and c.get('schema') == 1, 'catalog schema 오류')
     entries, paths, months = c.get('entries'), c.get('buckets'), c.get('months')
@@ -78,6 +97,7 @@ def catalog_structure(c):
         require(isinstance(b,str) and BUCKET.fullmatch(b) and isinstance(f,str), '상세 경로 오류')
         match=SHARD.fullmatch('apt-index/'+f)
         require(match and match[1]==b,'상세 경로 오류')
+    sanitizer_audit(c)
     return groups
 
 def verify_shard(raw, path, group):
@@ -85,16 +105,28 @@ def verify_shard(raw, path, group):
     require(match and digest(raw)[:16]==match[2],f'상세 해시 불일치: {path}')
     v=decode(raw); u=v.get('units') if isinstance(v,dict) else None
     require(isinstance(u,dict) and v.get('schema')==1 and set(u)==set(group),f'상세 단지 ID 불일치: {path}')
+    counts=Counter()
     for id_,e in group.items():
         d=u[id_]
         require(isinstance(d,dict) and isinstance(d.get('sales'),list) and isinstance(d.get('rents'),list),f'상세 형식 오류: {path}')
         sales,rents=d['sales'],d['rents']
         require(all(isinstance(r,list) and len(r)==7 and type(r[5]) is int and r[5] in (0,1,2) for r in sales) and all(isinstance(r,list) and len(r)==4 and type(r[3]) is int and r[3]>0 for r in rents),f'상세 거래 형식 오류: {path}')
         require(len(sales)==e[6] and sum(r[3] for r in rents)==e[7] and {r[2] for r in sales}|{r[1] for r in rents}==set(e[8]),f'상세 건수/면적 불일치: {path}')
+        require(all(type(r[0]) is int and type(r[2]) in (float,int) and 0<r[2]<10000 for r in sales) and all(type(r[0]) is int and type(r[1]) in (float,int) and 0<r[1]<10000 for r in rents),f'상세 면적/계약월 오류: {path}')
+        for r in sales:counts[(r[0],'sales')]+=1
+        for r in rents:counts[(r[0],'rent')]+=r[3]
+    return counts
 
 def manifest_months(c,m):
     expected=[[x['month'],x['source'],x['hash']] for x in sorted(m['months'],key=lambda x:x['month'])]
     require([[x[0],x[1],x[4]] for x in c['months']]==expected,'manifest와 catalog 계약월/해시 불일치')
+    counts={x['month']:x.get('count') for x in m['months']}
+    require(all(counts[x['month']]==x['salesInput'] for x in c['sanitization']['months']),'원본 매매 건수와 면적 보고서 불일치')
+    for cm,mm in zip(c['months'],sorted(m['months'],key=lambda x:x['month'])):
+        cov=mm.get('coverage') or {};integ=mm.get('integrity') or {};n=cov.get('expected')
+        trade=bool(n and cov.get('fresh')==n and not cov.get('failed') and integ.get('expected')==n and integ.get('tradeVerified')==n)
+        rent=bool(n and cov.get('rentFresh')==n and not cov.get('rentFailed') and integ.get('expected')==n and integ.get('rentVerified')==n)
+        require(cm[2:4]==[trade,rent],'manifest와 catalog 검증 상태 불일치')
 
 def sample_shards(paths, seed, n=8):
     return sorted(paths,key=lambda p:digest((seed+'|'+p).encode()))[:n]
@@ -107,15 +139,20 @@ def seal(root, commit, run_id, attempt):
     raw=local(root,CATALOG); c=decode(raw); groups=catalog_structure(c)
     manifest_months(c,decode(local(root,'manifest.json')))
     files[CATALOG]=record(raw)
-    shards={}
+    shards={}; counts=Counter()
     for b,f in c['buckets'].items():
-        p='apt-index/'+f; raw=local(root,p); verify_shard(raw,p,groups[b]); shards[p]=record(raw)
+        p='apt-index/'+f; raw=local(root,p); counts.update(verify_shard(raw,p,groups[b])); shards[p]=record(raw)
+    expected=Counter()
+    for m in c['sanitization']['months']:
+        if m['salesIndexed']:expected[(m['month'],'sales')]=m['salesIndexed']
+        if m['rentIndexed']:expected[(m['month'],'rent')]=m['rentIndexed']
+    require(counts==expected,'월별 분석 건수와 상세 파일 불일치')
     require(set(shards)=={'apt-index/'+p.name for p in (root/'apt-index').glob('detail-*.json')},'사용되지 않는 상세 파일 존재')
     marker={'schema':1,'version':VERSION,'state':'artifact-verified',
         'sourceCommit':commit,'runId':run_id,'attempt':attempt,
         'builtAt':datetime.datetime.now(datetime.timezone.utc).isoformat(),
         'total':c['total'],'months':[c['months'][0][0],c['months'][-1][0]],
-        'shardCount':len(shards),'files':files,'shards':shards}
+        'shardCount':len(shards),'sanitization':c['sanitization']['totals'],'files':files,'shards':shards}
     out=json.dumps(marker,ensure_ascii=False,separators=(',',':'),sort_keys=True).encode()
     temp=root/(MARKER+'.tmp');temp.write_bytes(out);temp.replace(root/MARKER)
     print(f'배포 전 전체 검사 PASS: {c["total"]:,} 단지 / {len(shards):,} 상세 파일 / {len(files)} 필수 파일')
@@ -132,6 +169,8 @@ def marker_structure(m):
         require(isinstance(r,dict) and isinstance(r.get('sha256'),str) and HEX.fullmatch(r['sha256']) and type(r.get('bytes')) is int and 0<r['bytes']<=MAX_BYTES,f'배포 파일 해시 형식 오류: {p}')
         if p in shards: require(r['sha256'][:16]==SHARD.fullmatch(p)[2],f'상세 해시 참조 오류: {p}')
     require(type(m.get('total')) is int and m['total']>0,'배포 단지 수 오류')
+    a=m.get('sanitization')
+    require(isinstance(a,dict) and all(type(a.get(k)) is int and a[k]>=0 for k in AUDIT_FIELDS),'배포 면적 보고서 오류')
     return m
 
 def validate_base(base):
@@ -148,7 +187,7 @@ def downloader(base):
     opener=urllib.request.build_opener(NoRedirect())
     def get(path):
         url=base+path+'?rdguard='+str(time.time_ns())
-        req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','Pragma':'no-cache','Accept-Encoding':'identity','User-Agent':'RealDash-Deploy-Guard/2.8.2'})
+        req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','Pragma':'no-cache','Accept-Encoding':'identity','User-Agent':'RealDash-Deploy-Guard/2.8.3'})
         try:
             with opener.open(req,timeout=20) as r:
                 require(r.status==200,f'HTTP {r.status}: {path}')
@@ -174,6 +213,7 @@ def check(get, expected=None, repo=None, sample=8, seed=''):
     def verified(p,r):
         raw=get(p); require(record(raw)==r,f'공개 파일 해시/크기 불일치: {p}'); return raw
     catalog=decode(verified(CATALOG,files[CATALOG])); groups=catalog_structure(catalog)
+    require(catalog['sanitization']['totals']==m['sanitization'],'공개 면적 보고서 불일치')
     require(catalog['total']==m['total'] and [catalog['months'][0][0],catalog['months'][-1][0]]==m.get('months'),'공개 catalog 단지/계약월 불일치')
     require({'apt-index/'+v for v in catalog['buckets'].values()}==set(shards),'공개 상세 파일 목록 불일치')
     manifest_months(catalog,decode(verified('manifest.json',files['manifest.json'])))
