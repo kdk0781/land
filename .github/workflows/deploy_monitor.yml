@@ -29,8 +29,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/pages" > "$RUNNER_TEMP/pages-metadata.json"
-          python deploy_guard.py source --metadata "$RUNNER_TEMP/pages-metadata.json"
+          gh api "repos/$GITHUB_REPOSITORY/pages" > "$RUNNER_TEMP/pages-metadata.json" || echo "::warning::Pages API 조회 실패"
+          python deploy_guard.py source --metadata "$RUNNER_TEMP/pages-metadata.json" --repository "$GITHUB_REPOSITORY"
       - name: Verify public deployment against current repository
         id: probe
         continue-on-error: true
@@ -38,8 +38,12 @@ jobs:
           PAGE_URL: ${{ steps.source.outputs.base_url }}
         run: |
           python deploy_guard.py probe --base-url "$PAGE_URL" --repo . --attempts 2 --delay 15
+      - name: Verify independent public index backup
+        id: backup_probe
+        continue-on-error: true
+        run: python deploy_guard.py probe-backup --repository "$GITHUB_REPOSITORY" --repo . --attempts 2 --delay 10
       - name: Queue recovery only when collection and deployment are idle
-        if: steps.probe.outcome == 'failure'
+        if: steps.probe.outcome == 'failure' || steps.backup_probe.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -62,7 +66,7 @@ jobs:
             echo "::warning::새 main 커밋 감지. 다음 감시에서 재확인합니다."
             exit 0
           fi
-          # Dispatch the existing serialized publishing workflow. No MOLIT calls, Git push or collection mutation.
+          # Dispatch the existing serialized publishing workflow. No MOLIT calls or collection/main mutation; generated index branch only.
           gh workflow run data_pipeline.yml --ref main -f operation=deploy-guard
           echo "## DEPLOY GUARD — 자동 복구 요청 전송 완료 (복구 성공 여부는 해당 실행의 공개 검증 결과 확인)" >> "$GITHUB_STEP_SUMMARY"
-          echo "::notice::읽기 전용 deploy-guard 실행 요청 완료"
+          echo "::notice::수집 생략 deploy-guard 실행 요청 완료"
