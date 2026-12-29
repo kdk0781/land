@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko" data-suite="apt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b1422"><title>RealDash | APT INSIGHT</title>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch{}</script>
+<link rel="stylesheet" href="../css/suite.css?v=2.7"><link rel="stylesheet" href="../css/apt.css?v=2.7">
+<script src="apt-core.js?v=2.7" defer></script><script src="apt-ui.js?v=2.7" defer></script><script src="suite.js?v=2.7" defer></script>
+<link rel="icon" type="image/x-icon" href="../ico/favicon.ico?v=1">
+<link rel="icon" type="image/png" sizes="32x32" href="../ico/favicon-32.png?v=1">
+<link rel="apple-touch-icon" sizes="180x180" href="../ico/apple-touch-icon.png?v=1">
+</head><body><header class="shell rd-suite-header"><div class="rd-suite-top"><a class="rd-suite-brand" href="../index.html"><span class="rd-suite-mark" aria-hidden="true">R</span><span class="rd-suite-name">RealDash</span></a><nav class="rd-suite-nav" aria-label="서비스 메뉴"><a data-suite-page="realdash" href="../index.html">실거래 시세표</a><a data-suite-page="signal" href="signal.html">LAND SIGNAL</a><a data-suite-page="lab" href="lab.html">MARKET LAB</a><a data-suite-page="apt" href="apt.html" class="is-current" aria-current="page">APT INSIGHT</a><a data-suite-page="guard" href="signal.html#data-guard">DATA GUARD</a></nav><div class="rd-suite-actions"><button id="theme" class="rd-suite-icon" type="button" aria-label="테마 변경">☾</button></div></div></header>
+<main class="ai-main">
+<div class="ai-pagehead"><div><h1>APT INSIGHT</h1><p>아파트 단지별 실거래와 전세 시세를 비교하세요.</p></div><button id="refresh" type="button">데이터 갱신</button></div>
+<p id="index-status" class="ai-status" role="status" aria-live="polite">단지 목록을 준비하고 있습니다.</p>
+<div class="ai-layout">
+<aside class="ai-panel ai-search" aria-label="아파트 검색">
+<h2>단지 검색</h2>
+<label>단지명 · 지역 · 지번<input id="query" type="search" placeholder="예: 중랑구 상봉동" autocomplete="off" maxlength="100"></label>
+<div class="ai-filter"><label>시·도<select id="sido"><option value="">전국</option></select></label><label>시·군·구<select id="gu"><option value="">전체</option></select></label></div>
+<div class="ai-search-meta"><span id="result-count" aria-live="polite">목록 준비 중</span><button id="clear-search" type="button">초기화</button></div>
+<div id="results" class="ai-results"></div><button id="more-results" type="button" hidden>검색 결과 더 보기</button>
+</aside>
+<section class="ai-panel ai-analysis" aria-label="단지 분석">
+<div id="empty-detail" class="ai-empty"><h2>단지를 선택하세요</h2><p>검색 결과에서 분석할 단지를 선택하면 매매·전세 가격 및 거래 이력이 표시됩니다.</p></div>
+<div id="detail" hidden>
+<div class="ai-sectionhead"><div><h2 id="apt-name"></h2><p id="apt-address" class="ai-muted"></p></div><div class="ai-actions"><button id="add-primary" type="button">비교 담기</button><button id="share" type="button">링크 복사</button></div></div>
+<div class="ai-filter ai-detail-filter"><label>전용면적<select id="area"></select></label><label>시작 월<select id="from"></select></label><label>종료 월<select id="to"></select></label></div>
+<label class="ai-check"><input id="unknown" type="checkbox"> 해제 여부 미확인 과거 자료 포함</label>
+<p id="detail-note" class="ai-muted" role="status"></p>
+<div id="kpis" class="ai-kpis"></div>
+<section class="ai-sub"><div class="ai-sectionhead"><div><h3>월별 매매·전세 가격 추이</h3><p class="ai-muted">매매 중위가 · 전세 계약수 가중평균 (억원)</p></div><div class="ai-legend"><span>매매</span><span>전세</span></div></div><canvas id="chart" role="img" aria-label="월별 매매 중위가와 전세 평균가 비교 그래프"></canvas>
+<details><summary>월별 수치 보기</summary><div class="ai-scroll"><table><thead><tr><th>계약월</th><th>매매 중위가</th><th>매매 건수</th><th>전세 평균</th><th>전세 건수</th><th>전세가율</th></tr></thead><tbody id="monthly"></tbody></table></div></details></section>
+<section class="ai-sub"><div class="ai-sectionhead"><div><h3>같은 동의 동일 면적 단지</h3><p class="ai-muted">같은 법정동과 정확히 같은 전용면적 기준 · 거리순이 아닙니다.</p></div></div><div id="related" class="ai-related"></div></section>
+<section class="ai-sub"><div class="ai-sectionhead"><div><h3>층별 매매 가격</h3><p class="ai-muted">선택 기간 · 해제 거래 제외</p></div></div><div class="ai-scroll ai-floor"><table><thead><tr><th>층</th><th>거래 건수</th><th>중위가</th></tr></thead><tbody id="floors"></tbody></table></div></section>
+<section class="ai-sub"><div class="ai-sectionhead"><div><h3>매매 거래 이력</h3><p id="history-note" class="ai-muted"></p></div><button id="export" type="button">CSV 저장</button></div><div class="ai-scroll"><table><thead><tr><th>계약일</th><th>층</th><th>거래 금액</th><th>거래 유형</th><th>계약 상태</th></tr></thead><tbody id="history"></tbody></table></div><button id="more-history" type="button" hidden>거래 더 보기</button></section>
+</div></section>
+</div>
+<section class="ai-panel ai-compare" id="compare-panel"><div class="ai-sectionhead"><div><h2>아파트 비교 <span id="compare-count" class="ai-muted"></span></h2><p class="ai-muted">최대 4개 단지를 동일한 기간으로 비교합니다. 단지별 면적을 직접 선택할 수 있습니다.</p></div><button id="clear-compare" type="button">비교 비우기</button></div><div id="compare"></div></section>
+<footer class="rd-common-footer" aria-label="서비스 정보">
+  <div class="rd-footer-grid"><div class="rd-footer-brand"><a href="../index.html"><span class="rd-suite-mark" aria-hidden="true">R</span><strong>RealDash</strong></a><p>국토교통부 실거래 공개자료 기반</p><p>매매·전세가율은 같은 단지·면적의 월평균 전세가를 비교한 참고 지표입니다.</p></div>
+  <nav aria-label="서비스 바로가기"><h3>서비스</h3><a href="../index.html">실거래 시세표</a><a href="signal.html">LAND SIGNAL</a><a href="lab.html">MARKET LAB</a><a href="apt.html">APT INSIGHT</a><a href="signal.html#data-guard">DATA GUARD</a></nav>
+  <nav aria-label="공식 데이터 출처"><h3>공식 데이터</h3><a href="https://www.data.go.kr/data/15126468/openapi.do" target="_blank" rel="noopener">아파트 매매 API</a><a href="https://www.data.go.kr/data/15126474/openapi.do" target="_blank" rel="noopener">아파트 전월세 API</a><a href="https://rt.molit.go.kr/" target="_blank" rel="noopener">국토교통부 실거래가 공개시스템</a></nav></div>
+  <div class="rd-footer-bottom"><span>RealDash v2.7 · APT INSIGHT</span><span>수집률·검증률은 공개 API 기준이며 전체 신고 거래를 보장하지 않습니다.</span><button type="button" class="rd-footer-top" data-rd-top>맨 위로 ↑</button></div>
+</footer></main></body></html>

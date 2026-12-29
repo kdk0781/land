@@ -108,7 +108,7 @@ async function loadPeriod(){
     return rows
    }));
    if(token!==loadToken)return;
-   result.forEach((v,i)=>{if(v.status==='fulfilled')loaded=loaded.concat(v.value);else {errors.push(batch[i].month);loaded=loaded.concat(oldByMonth.get(batch[i].month)||[])}});
+   result.forEach((v,i)=>{if(v.status==='fulfilled')v.value.forEach(row=>loaded.push(row));else {errors.push(batch[i].month);(oldByMonth.get(batch[i].month)||[]).forEach(row=>loaded.push(row))}});
    setLoader('월별 데이터 로드 '+Math.min(i+3,selected.length)+' / '+selected.length)
   }
   if(token!==loadToken)return;
@@ -221,6 +221,7 @@ function history(d){
  const areas=[...new Set(group.map(a=>a.area))].sort((a,b)=>a-b);
  g('history-list').innerHTML='<div class="rd-history-tools"><button id="watch-toggle" class="rd-btn primary">'+(watch.includes(historyKey)?'★ 관심 해제':'☆ 관심 등록')+'</button><select class="form-select" id="history-area" aria-label="전용면적"><option value="all">모든 면적</option>'+areas.map(a=>'<option value="'+a+'">'+a+'㎡</option>').join('')+'</select></div><div id="history-content"></div>';
  const render=()=>{const sel=g('history-area').value,list=group.filter(a=>sel==='all'||a.area===Number(sel)),valid=list.filter(a=>a.cancel!==true),month=[...groupBy(valid,a=>a.ym)].sort((a,b)=>a[0]-b[0]),max=month.reduce((m,[k,v])=>Math.max(m,median(v.map(a=>a.price))),1);g('history-content').innerHTML='<small>월별 중위가 · '+valid.length+'건 (면적 구성에 유의)</small><div class="rd-chart">'+month.map(([ym,a])=>{const med=median(a.map(t=>t.price));return '<div class="rd-chart-row"><span>'+ymText(ym)+'</span>'+bar(med,max)+'<strong>'+money(med)+'</strong></div>'}).join('')+'</div>'+list.slice(0,500).map(a=>'<div class="history-item"><div class="history-date-full">'+dateText(a)+(a.cancel?'<div class="cancel-tag">해제</div>':'')+'</div><span class="history-area">'+a.area+'㎡</span><span class="history-floor">'+a.floor+'층</span><div style="text-align:right"><div class="history-price">'+money(a.price)+'</div><div class="history-pyung">평당 '+a.pyungPrice.toLocaleString()+'만</div></div></div>').join('')+(list.length>500?'<p>최근 500건 표시</p>':'')};
+ const insight=document.createElement('a');insight.className='rd-btn primary';insight.textContent='단지 정밀 분석';insight.href='js/apt.html?'+new URLSearchParams({sido:d.sido,gu:d.sg,dong:d.dong,name:d.apt,address:d.jibun||'',area:d.area}).toString();g('history-area').parentElement.append(insight);
  g('history-area').addEventListener('change',render);g('watch-toggle').onclick=()=>{if(watch.includes(historyKey))watch=watch.filter(k=>k!==historyKey);else if(watch.length<30)watch.push(historyKey);else{alert('최대 30개까지 저장할 수 있습니다.');return}saveWatch();g('watch-toggle').textContent=watch.includes(historyKey)?'★ 관심 해제':'☆ 관심 등록';if(mode==='watch')applyFilter()};
  render();openModal('history-modal')
 }
