@@ -18,6 +18,7 @@ on:
       - smart_validation.py
       - data_integrity.py
       - update_all.py
+      - build_apt_index.py
       - districts.json
       - '.github/workflows/data_pipeline.yml'
   schedule:
@@ -127,8 +128,12 @@ jobs:
         run: python update_all.py
       - name: Validate source and optional unit tests
         run: |
-          python -m py_compile fetch_data.py update_all.py recovery_journal.py recovery_backup.py smart_validation.py data_integrity.py
+          python -m py_compile fetch_data.py update_all.py recovery_journal.py recovery_backup.py smart_validation.py data_integrity.py build_apt_index.py
           node --check js/script.js
+          node --check js/apt-core.js
+          node --check js/apt-ui.js
+          node tests/test_apt_insight.cjs
+          node tests/test_apt_ui.cjs
           node --check js/signal-core.js
           node --check js/signal-ui.js
           if [[ -f tests/test_guard_status.cjs ]]; then node tests/test_guard_status.cjs; fi
@@ -257,6 +262,7 @@ jobs:
           mkdir -p _site
           cp index.html 404.html manifest.json _site/
           cp -r css js data _site/
+          python build_apt_index.py --output _site/apt-index
           if [[ -d ico ]]; then cp -r ico _site/; fi
           if [[ -f collection_status.json ]]; then cp collection_status.json _site/; fi
           touch _site/.nojekyll
