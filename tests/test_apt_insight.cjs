@@ -1,0 +1,7 @@
+const assert=require('node:assert/strict'),A=require('../js/apt-core');
+const id='a'.repeat(24),b=A.bucket(id),c={schema:1,total:1,months:[[202611,'molit',true,true,'x']],entries:[[id,'서울특별시','중랑구','상봉동','테스트 아파트','1',4,5,[84.95]]],buckets:{[b]:'detail-'+b+'-'+'b'.repeat(16)+'.json'}};
+const entries=A.prepare(c);assert.equal(A.search(entries,'중랑구 테스트').total,1);assert.equal(A.search(entries,'테스트아파트','서울특별시').total,1);assert.equal(A.search(entries,'테스트','경기도').total,0);assert.throws(()=>A.prepare({...c,buckets:{[b]:'../../bad'}}));
+const d={sales:[[202611,1,84.95,90000,1,0,'중개거래'],[202611,1,84.95,100000,8,0,'중개거래'],[202611,2,84.95,150000,9,1,''],[202612,3,84.95,120000,9,2,''],[202612,1,59,60000,2,0,'']],rents:[[202611,84.95,60000,2],[202611,84.95,70000,3],[202612,84.95,80000,1]]};
+A.validateDetail(d);const m=A.metrics(d,84.95,202611,202612);assert.equal(m.latest,95000);assert.equal(m.max,100000);assert.equal(m.cancelled,1);assert.equal(m.unknown,1);assert.equal(m.count,2);assert.equal(m.recentRent.rent,80000);assert.equal(m.paired.ym,202611);assert.equal(m.paired.rent,66000);assert.equal(m.rentTotal,6);assert.equal(m.timeline[1].sale,null);assert.equal(m.floors.length,2);assert.equal(A.metrics(d,84.95,202611,202612,true).latest,120000);assert.equal(A.metrics(d,59,202611,202612).rentTotal,0);
+assert.deepEqual(A.monthRange(202511,202602),[202511,202512,202601,202602]);
+console.log('APT INSIGHT search, area isolation, cancellation, weighted independent rent, same-month ratio, missing periods, compare metrics: PASS');
