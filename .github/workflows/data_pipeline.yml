@@ -19,6 +19,7 @@ on:
       - data_integrity.py
       - update_all.py
       - build_apt_index.py
+      - build_market_index.py
       - deploy_guard.py
       - publish_index.py
       - recovery_target.py
@@ -137,7 +138,11 @@ jobs:
         run: python update_all.py
       - name: Validate source and optional unit tests
         run: |
-          python -m py_compile fetch_data.py update_all.py recovery_journal.py recovery_backup.py smart_validation.py data_integrity.py build_apt_index.py deploy_guard.py publish_index.py recovery_target.py
+          python -m py_compile fetch_data.py update_all.py recovery_journal.py recovery_backup.py smart_validation.py data_integrity.py build_apt_index.py build_market_index.py deploy_guard.py publish_index.py recovery_target.py
+          node --check js/market-intel-ui.js
+          node tests/test_market_intel.cjs
+          node tests/test_market_ui.cjs
+          RD_TEST_BACKUP=1 node tests/test_market_ui.cjs
           node --check js/index-recovery.js
           node tests/test_index_recovery.cjs
           node --check js/deploy-guard-ui.js
@@ -286,6 +291,7 @@ jobs:
           cp index.html 404.html manifest.json _site/
           cp -r css js data _site/
           python build_apt_index.py --output _site/apt-index
+          python build_market_index.py --site _site --source .
           if [[ -d ico ]]; then cp -r ico _site/; fi
           if [[ -f collection_status.json ]]; then cp collection_status.json _site/; fi
           touch _site/.nojekyll
