@@ -73,11 +73,13 @@ class GuardTests(unittest.TestCase):
     def test_source_legacy_vs_workflow(self):
         p=self.root/'source.json'
         write(self.root,'source.json',{'html_url':'https://example.test/site/','build_type':'legacy'})
-        with self.assertRaisesRegex(ValueError,'GitHub Actions'):D.source(p)
+        self.assertEqual(D.source(p),'https://example.test/site/')
         write(self.root,'source.json',{'html_url':'https://example.test/site/','build_type':'workflow'})
         self.assertEqual(D.source(p),'https://example.test/site/')
         write(self.root,'source.json',{'html_url':'https://example.test/site/'})
         self.assertEqual(D.source(p),'https://example.test/site/')
+    def test_metadata_unavailable(self):
+        self.assertEqual(D.source(self.root/'missing.json','kdk0781/land'),'https://kdk0781.github.io/land/')
     def test_unsafe_path(self):
         c=D.decode(self.get(D.CATALOG));c['buckets'][D.bucket('a'*24)]='../secret'
         with self.assertRaisesRegex(ValueError,'경로 오류'):D.catalog_structure(c)
