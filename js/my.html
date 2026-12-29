@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko" data-suite="my"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b1422"><title>RealDash | MY INSIGHT</title>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch{}</script>
+<link rel="stylesheet" href="../css/suite.css?v=2.8"><link rel="stylesheet" href="../css/apt.css?v=2.7"><link rel="stylesheet" href="../css/my.css?v=2.8">
+<script src="apt-core.js?v=2.7" defer></script><script src="my-core.js?v=2.8" defer></script><script src="my-ui.js?v=2.8" defer></script><script src="suite.js?v=2.7" defer></script>
+<link rel="icon" type="image/x-icon" href="../ico/favicon.ico?v=1">
+<link rel="icon" type="image/png" sizes="32x32" href="../ico/favicon-32.png?v=1">
+<link rel="apple-touch-icon" sizes="180x180" href="../ico/apple-touch-icon.png?v=1">
+</head><body><header class="shell rd-suite-header"><div class="rd-suite-top"><a class="rd-suite-brand" href="../index.html"><span class="rd-suite-mark" aria-hidden="true">R</span><span class="rd-suite-name">RealDash</span></a><nav class="rd-suite-nav" aria-label="서비스 메뉴"><a data-suite-page="realdash" href="../index.html">실거래 시세표</a><a data-suite-page="signal" href="signal.html">LAND SIGNAL</a><a data-suite-page="lab" href="lab.html">MARKET LAB</a><a data-suite-page="apt" href="apt.html">APT INSIGHT</a><a data-suite-page="my" href="my.html" class="is-current" aria-current="page">MY INSIGHT</a><a data-suite-page="guard" href="signal.html#data-guard">DATA GUARD</a></nav><div class="rd-suite-actions"><button id="theme" class="rd-suite-icon" type="button" aria-label="테마 변경">☾</button></div></div></header>
+<main class="ai-main mi-main">
+<div class="ai-pagehead"><div><h1>MY INSIGHT</h1><p>관심 아파트의 가격 변화와 주변 시세를 확인하고 상담용 보고서를 작성하세요.</p></div><button id="mi-refresh" type="button">가격 확인</button></div>
+<p id="mi-status" class="ai-status" role="status" aria-live="polite">공개 단지 목록을 준비하는 중입니다.</p>
+<p id="mi-storage" class="ai-warn" role="status" hidden>브라우저 저장이 제한되어 새로고침하면 자료가 사라질 수 있습니다.</p>
+<div class="mi-summary"><div class="ai-kpi"><small>관심 단지 · 면적</small><strong id="mi-count">0</strong></div><div class="ai-kpi"><small>가격 변동 기록</small><strong id="mi-alert-count">0</strong></div><div class="ai-kpi"><small>최근 조회</small><strong id="mi-recent-count">0</strong></div></div>
+<div class="mi-layout">
+<section class="ai-panel"><div class="ai-sectionhead"><h2>관심 단지</h2><a href="apt.html" class="mi-link">APT INSIGHT 검색</a></div>
+<p class="ai-muted">전용면적별 최대 60개. 기준가 대비 설정한 변동률에 도달하면 기록됩니다. 이 페이지가 열려 있는 동안 2분마다 확인합니다. 닫힌 상태의 푸시는 지원하지 않습니다.</p>
+<div id="mi-favorites" class="mi-list"></div></section>
+<section class="ai-panel"><div class="ai-sectionhead"><h2>가격 변동 알림</h2><button id="mi-clear-alerts">기록 삭제</button></div>
+<p class="ai-muted">최근 정상 매매가(같은 날 중위가)의 변화이며 신규 신고·정정·해제로도 달라질 수 있습니다.</p><div id="mi-alerts" class="mi-list"></div>
+<div class="ai-sub"><div class="ai-sectionhead"><h2>최근 조회</h2><button id="mi-clear-recent">기록 삭제</button></div><div id="mi-recent" class="mi-list"></div></div></section>
+</div>
+<section class="ai-panel mi-analysis">
+<div class="ai-sectionhead"><div><h2>주변 시세 비교 · 저평가 분석</h2><p class="ai-muted">상담할 단지와 면적을 선택하세요. 같은 법정동, 전용면적 ±2㎡의 정상 매매만 비교합니다.</p></div></div>
+<div class="mi-search"><label>단지명 · 지역 · 지번<input id="mi-query" type="search" maxlength="100" placeholder="예: 상봉동 엘지" autocomplete="off"></label><label>전용면적<select id="mi-area" disabled></select></label><label>비교 기간<select id="mi-period"><option value="6">최근 6개월</option><option value="3">최근 3개월</option><option value="12">최근 12개월</option></select></label><button id="mi-run" disabled>분석 실행</button></div>
+<div id="mi-results" class="mi-search-results"></div>
+<div id="mi-selected" class="ai-status">단지를 선택하세요.</div>
+<div class="mi-actions"><button id="mi-save" disabled>☆ 관심 등록</button><a id="mi-apt" class="mi-link" href="apt.html">단지 상세 분석</a></div>
+<p id="mi-analysis-status" class="ai-muted" role="status"></p><div id="mi-benchmark"></div>
+</section>
+<section class="ai-panel mi-report-panel"><div class="ai-sectionhead"><div><h2>중개업무용 시세 분석 보고서</h2><p class="ai-muted">선택한 단지의 시세 및 비교 근거를 인쇄하거나 PDF로 저장할 수 있습니다.</p></div><div class="mi-actions"><button id="mi-print" disabled>인쇄 / PDF 저장</button><button id="mi-csv" disabled>분석 CSV 저장</button></div></div>
+<div class="mi-report-fields"><label>중개사무소명 (선택)<input id="mi-office" maxlength="80" placeholder="중개사무소명"></label><label>담당자 (선택)<input id="mi-agent" maxlength="50" placeholder="담당자명"></label><label>상담 메모 (선택)<textarea id="mi-note" maxlength="500" rows="2" placeholder="동·층·수리 상태 등 상담 참고 사항"></textarea></label></div>
+<article id="mi-report" class="mi-report"><p class="ai-muted">분석을 실행하면 보고서가 생성됩니다.</p></article></section>
+<footer class="rd-common-footer" aria-label="서비스 정보">
+  <div class="rd-footer-grid"><div class="rd-footer-brand"><a href="../index.html"><span class="rd-suite-mark" aria-hidden="true">R</span><strong>RealDash</strong></a><p>국토교통부 실거래 공개자료 기반</p><p>매매·전세가율은 같은 단지·면적의 월평균 전세가를 비교한 참고 지표입니다.</p></div>
+  <nav aria-label="서비스 바로가기"><h3>서비스</h3><a href="../index.html">실거래 시세표</a><a href="signal.html">LAND SIGNAL</a><a href="lab.html">MARKET LAB</a><a href="apt.html">APT INSIGHT</a><a href="my.html">MY INSIGHT</a><a href="signal.html#data-guard">DATA GUARD</a></nav>
+  <nav aria-label="공식 데이터 출처"><h3>공식 데이터</h3><a href="https://www.data.go.kr/data/15126468/openapi.do" target="_blank" rel="noopener">아파트 매매 API</a><a href="https://www.data.go.kr/data/15126474/openapi.do" target="_blank" rel="noopener">아파트 전월세 API</a><a href="https://rt.molit.go.kr/" target="_blank" rel="noopener">국토교통부 실거래가 공개시스템</a></nav></div>
+  <div class="rd-footer-bottom"><span>RealDash v2.8 · MY INSIGHT</span><span>수집률·검증률은 공개 API 기준이며 전체 신고 거래를 보장하지 않습니다.</span><button type="button" class="rd-footer-top" data-rd-top>맨 위로 ↑</button></div>
+</footer></main></body></html>

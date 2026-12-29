@@ -76,11 +76,17 @@ function renderDetail(){
  $('detail-note').textContent=[primary.address?'동·단지명·지번 동일 기준':'지번 미확인 별도 자료 · 단지 동일성 확인 필요',partial||missing?'선택 기간 '+(partial+missing)+'개월 전국 원본 검증/수집 미완료 또는 과거 자료 포함':'선택 기간 전국 매매·전세 원본 검증 완료','최근 거래는 신고·정정 시차가 있습니다.'].join(' · ');
  $('monthly').replaceChildren();for(const m of r.timeline)addRow($('monthly'),[A.monthText(m.ym),money(m.sale),fmt(m.tradeCount),money(m.rent),fmt(m.rentCount),m.ratio==null?'—':m.ratio.toFixed(1)+'%']);
  $('floors').replaceChildren();for(const f of r.floors)addRow($('floors'),[f.floor+'층',fmt(f.count),money(f.median)]);if(!r.floors.length)addRow($('floors'),['분석 거래 없음','—','—']);
+ if(globalThis.MyInsight){
+ const area=Number($('area').value);const saved=MyInsight.has(primary.id,area);
+ $('my-save').textContent=saved?'★ 관심 해제':'☆ 관심 등록';
+ $('my-save').setAttribute('aria-pressed',String(saved));
+ const u=new URL('my.html',location.href);u.search=new URLSearchParams({id:primary.id,area}).toString();$('my-open').href=u.href;
+ } 
  $('add-primary').textContent=comparison.has(primary.id)?'비교 제외':'비교 담기';historyLimit=50;renderHistory();draw();renderRelated();renderComparison();
 }
 async function select(id,scroll=false,wanted){
  const e=byId.get(id);if(!e)return;const ticket=++selection;primary=e;detail=null;result=null;$('detail').hidden=true;$('empty-detail').hidden=false;$('empty-detail').replaceChildren(el('h2',e.name),el('p','단지 거래 자료를 불러오는 중입니다.'));renderSearch();
- try{const d=await getDetail(id);if(ticket!==selection)return;detail=d;areaOptions($('area'),e,wanted);$('detail').hidden=false;$('empty-detail').hidden=true;renderDetail();if(scroll&&matchMedia('(max-width:720px)').matches)$('detail').scrollIntoView({block:'start',behavior:'smooth'})}
+ try{const d=await getDetail(id);if(ticket!==selection)return;detail=d;areaOptions($('area'),e,wanted);$('detail').hidden=false;$('empty-detail').hidden=true;renderDetail();globalThis.MyInsight?.recent(id,Number($('area').value));if(scroll&&matchMedia('(max-width:720px)').matches)$('detail').scrollIntoView({block:'start',behavior:'smooth'})}
  catch(err){if(ticket!==selection)return;$('empty-detail').replaceChildren(el('h2','단지 자료를 읽지 못했습니다.'),el('p',err.message));const retry=el('button','다시 시도');retry.onclick=()=>select(id,scroll,wanted);$('empty-detail').append(retry)}
 }
 async function toggleCompare(id){
@@ -125,8 +131,12 @@ $('query').addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=s
 $('sido').onchange=()=>{limit=40;syncGu();renderSearch()};$('gu').onchange=()=>{limit=40;renderSearch()};
 $('clear-search').onclick=()=>{$('query').value='';$('sido').value='';syncGu();$('gu').value='';limit=40;renderSearch()};
 $('more-results').onclick=()=>{limit+=40;renderSearch()};$('more-history').onclick=()=>{historyLimit+=50;renderHistory()};
-for(const id of ['area','from','to','unknown'])$(id).onchange=()=>{safeRange();if(detail)renderDetail();else renderComparison()};
+for(const id of ['area','from','to','unknown'])$(id).onchange=()=>{safeRange();if(detail){renderDetail();if(id==='area')globalThis.MyInsight?.recent(primary.id,Number($('area').value))}else renderComparison()};
 $('add-primary').onclick=()=>primary&&toggleCompare(primary.id);$('clear-compare').onclick=()=>{comparison.clear();renderSearch();renderComparison();$('add-primary').textContent='비교 담기'};
+if(globalThis.MyInsight){
+ $('my-save').onclick=()=>{if(!primary||!detail)return;const area=Number($('area').value),was=MyInsight.has(primary.id,area);if(!was&&MyInsight.read().favorites.length>=MyInsight.MAX){status('관심 단지 최대 60개 · MY INSIGHT에서 관리하세요.');return}const saved=MyInsight.toggle(primary.id,area);if(saved&&!was)MyInsight.applyAlert(primary.id,area,MyInsight.snapshot(detail,area,catalog));$('my-save').textContent=saved?'★ 관심 해제':'☆ 관심 등록';$('my-save').setAttribute('aria-pressed',String(saved));status(MyInsight.storageError()?'브라우저 저장 실패 · 현재 탭에서만 유지됩니다.':saved?'관심 단지에 등록했습니다.':'관심 단지에서 해제했습니다.')};
+ window.addEventListener('storage',e=>{if(e.key===MyInsight.KEY&&primary&&detail){const saved=MyInsight.has(primary.id,Number($('area').value));$('my-save').textContent=saved?'★ 관심 해제':'☆ 관심 등록';$('my-save').setAttribute('aria-pressed',String(saved))}});
+}
 $('export').onclick=downloadCsv;$('share').onclick=share;$('refresh').onclick=init;
 $('theme').onclick=()=>{const root=document.documentElement;root.dataset.theme=root.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('theme',root.dataset.theme)}catch{};draw()};
 if('ResizeObserver'in window)new ResizeObserver(draw).observe($('chart'));else window.addEventListener('resize',draw);
