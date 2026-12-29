@@ -1,11 +1,11 @@
 const assert=require('node:assert/strict'),S=require('../js/signal-core.js'),crypto=require('node:crypto');
 const row=(day,price,cancel=false,kind='중개거래')=>['서울특별시','중랑구','상봉동','테스트',84.9,7,202612,day,price,80000,cancel,kind,'id','1',5];
 const rows=[row(1,100000),row(2,101000),row(3,102000),row(10,103000),row(11,104000),row(12,105000),row(13,106000),row(14,107000),row(17,108000),row(18,109000),row(19,110000),row(20,111000),row(21,90000),row(22,999999,true),row(23,999999,null)];
-const c={expected:2,available:2,fresh:2,failed:0,rentAvailable:2,rentFailed:0};
-const m={month:202612,file:'data/202612.json',source:'molit',count:rows.length,coverage:c,fetchedAt:'2026-12-27T05:00:00Z'};
+const c={expected:2,available:2,fresh:2,failed:0,rentAvailable:2,rentFresh:2,rentFailed:0};
+const m={month:202612,file:'data/202612.json',source:'molit',count:rows.length,coverage:c,integrity:{expected:2,tradeVerified:2,rentVerified:2,state:'verified'},fetchedAt:'2026-12-27T05:00:00Z'};
 assert.equal(S.monthHealth(m,Date.parse('2026-12-27T05:20:00Z')).state,'ok');
 assert.equal(S.monthHealth({...m,coverage:{...c,available:1}},Date.parse('2026-12-27T05:20:00Z')).state,'error');
-assert.equal(S.monthHealth({...m,coverage:{...c,rentAvailable:1}},Date.parse('2026-12-27T05:20:00Z')).state,'warn');
+assert.equal(S.monthHealth({...m,coverage:{...c,rentAvailable:1,rentFresh:1,rentFailed:1}},Date.parse('2026-12-27T05:20:00Z')).state,'warn');
 assert.equal(S.validateRows({schema:2,month:m.month,source:m.source,rows},m).length,rows.length);
 assert.throws(()=>S.validateRows({schema:2,month:m.month,source:m.source,rows:rows.slice(1)},m));
 assert.throws(()=>S.checkManifest({schema:2,months:[{...m,file:'../../bad'}]}));
