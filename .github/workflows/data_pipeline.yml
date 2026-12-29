@@ -139,6 +139,11 @@ jobs:
       - name: Validate source and optional unit tests
         run: |
           python -m py_compile fetch_data.py update_all.py recovery_journal.py recovery_backup.py smart_validation.py data_integrity.py build_apt_index.py build_market_index.py deploy_guard.py publish_index.py recovery_target.py
+          node --check js/map-core.js
+          node --check js/map-ui.js
+          node tests/test_map_intel.cjs
+          node tests/test_map_ui.cjs
+          RD_TEST_BACKUP=1 node tests/test_map_ui.cjs
           node --check js/market-intel-ui.js
           node tests/test_market_intel.cjs
           node tests/test_market_ui.cjs
