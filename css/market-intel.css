@@ -1,0 +1,37 @@
+/* Scoped to the new panel; uses RealDash suite tokens, dark/light themes. */
+#market-intelligence{scroll-margin-top:90px;min-width:0;--mi-raise:var(--rd-raised,var(--surface2,var(--btn)));--mi-up:#dc4359;--mi-down:#397bd6}
+:root[data-theme=dark] #market-intelligence{--mi-up:#ff9ca9;--mi-down:#9bbcff}
+#market-intelligence .mi-head,#market-intelligence .mi-subhead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+#market-intelligence .mi-muted{color:var(--muted);font-size:.88rem;overflow-wrap:anywhere}
+#market-intelligence .mi-head h2{margin:0;letter-spacing:-.035em}
+#market-intelligence .mi-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:10px;margin:16px 0}
+#market-intelligence label{display:flex;flex-direction:column;gap:5px;font-size:.83rem;color:var(--muted);min-width:0}
+#market-intelligence input,#market-intelligence select{box-sizing:border-box;min-width:0;width:100%}
+#market-intelligence .mi-cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:14px 0}
+#market-intelligence .mi-card{background:var(--mi-raise);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:4px;min-width:0}
+#market-intelligence .mi-card strong{font-size:clamp(20px,2.2vw,28px);letter-spacing:-.04em;overflow-wrap:anywhere}
+#market-intelligence .mi-card small{line-height:1.45}
+#market-intelligence .mi-up{color:var(--mi-up);font-weight:750}#market-intelligence .mi-down{color:var(--mi-down);font-weight:750}
+#market-intelligence .mi-notice{border-left:3px solid var(--accent);background:var(--mi-raise);padding:10px 12px;margin:12px 0 24px;overflow-wrap:anywhere;font-size:.9rem}
+#market-intelligence .mi-scroll{overflow:auto;max-width:100%;border:1px solid var(--line);border-radius:10px;margin-bottom:16px}
+#market-intelligence table{width:100%;min-width:620px;border-collapse:collapse;white-space:nowrap}
+#market-intelligence td,#market-intelligence th{padding:10px 11px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}
+#market-intelligence td:first-child,#market-intelligence th:first-child{text-align:left}
+#market-intelligence .mi-volume{min-width:85px;display:grid;gap:4px}#market-intelligence .mi-volume span{height:5px;background:var(--accent);border-radius:5px}
+#market-intelligence .mi-rank-controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,220px);gap:10px;margin-bottom:10px}
+#market-intelligence .mi-region-button{background:transparent;border:0;padding:5px 0;text-align:left;color:var(--accent);white-space:normal}
+#market-intelligence .mi-brief{margin-top:24px;border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--mi-raise)}
+#market-intelligence .mi-actions{display:flex;flex-wrap:wrap;gap:8px}
+#market-intelligence .mi-brief pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.8;margin:16px 0 0}
+#market-intelligence .mi-method{margin-top:16px;color:var(--muted);font-size:.86rem}
+#market-intelligence .mi-method p{margin:10px 0;line-height:1.65}
+#market-intelligence .mi-button{display:inline-block;border:1px solid var(--line);background:var(--mi-raise);border-radius:9px;padding:9px 12px;color:var(--accent);font-weight:700;text-decoration:none}
+html[data-view=guard] #market-intelligence[data-market-mode=compact]{display:none!important}
+@media(max-width:950px){#market-intelligence .mi-cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){#market-intelligence .mi-cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#market-intelligence .mi-card{padding:10px}#market-intelligence .mi-rank-controls{grid-template-columns:1fr}#market-intelligence .mi-actions button{flex:1;white-space:normal}#market-intelligence .mi-brief{padding:12px}}
+@media print{
+ body.mi-printing{background:white!important;color:#111!important;margin:0!important}
+ body.mi-printing> :not(main),body.mi-printing main> :not(#market-intelligence),body.mi-printing #market-intelligence> :not(#mi-content),body.mi-printing #mi-content> :not(#mi-brief),body.mi-printing #mi-brief .mi-no-print{display:none!important}
+ body.mi-printing main,body.mi-printing #market-intelligence,body.mi-printing #mi-brief{display:block!important;position:static!important;width:100%!important;max-width:none!important;margin:0!important;border:0!important;padding:8px!important;box-shadow:none!important;background:white!important;color:#111!important}
+ body.mi-printing #mi-brief *{color:#111!important;background:white!important}
+}
