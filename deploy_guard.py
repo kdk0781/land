@@ -16,9 +16,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = '2.8.3'
+VERSION = '2.9'
 MARKER = 'deploy_status.json'
 CATALOG = 'apt-index/catalog.json'
+from build_market_index import MARKET, validate as validate_market
 REQUIRED = (
     'index.html', '404.html', 'manifest.json', 'js/apt.html', 'js/my.html',
     'js/signal.html', 'js/lab.html', 'js/apt-core.js', 'js/apt-ui.js',
@@ -26,7 +27,8 @@ REQUIRED = (
     'js/signal-ui.js', 'js/lab-core.js', 'js/lab-ui.js', 'js/script.js',
     'js/lab-bridge.js', 'js/deploy-guard-ui.js', 'js/index-recovery.js', 'css/suite.css',
     'css/apt.css', 'css/my.css', 'css/signal.css', 'css/lab.css',
-    'css/style.css', 'css/lab-bridge.css',
+    'css/style.css', 'css/lab-bridge.css', 'js/market-intel-core.js',
+    'js/market-intel-ui.js', 'css/market-intel.css',
 )
 ICONS = ('ico/favicon.ico', 'ico/favicon-32.png', 'ico/apple-touch-icon.png')
 HEX = re.compile(r'[0-9a-f]{64}')
@@ -113,7 +115,9 @@ def verify_shard(raw, path, group):
         require(all(isinstance(r,list) and len(r)==7 and type(r[5]) is int and r[5] in (0,1,2) for r in sales) and all(isinstance(r,list) and len(r)==4 and type(r[3]) is int and r[3]>0 for r in rents),f'상세 거래 형식 오류: {path}')
         require(len(sales)==e[6] and sum(r[3] for r in rents)==e[7] and {r[2] for r in sales}|{r[1] for r in rents}==set(e[8]),f'상세 건수/면적 불일치: {path}')
         require(all(type(r[0]) is int and type(r[2]) in (float,int) and 0<r[2]<10000 for r in sales) and all(type(r[0]) is int and type(r[1]) in (float,int) and 0<r[1]<10000 for r in rents),f'상세 면적/계약월 오류: {path}')
-        for r in sales:counts[(r[0],'sales')]+=1
+        for r in sales:
+            counts[(r[0],'sales')]+=1
+            if r[5]==0:counts[(r[0],'normal')]+=1
         for r in rents:counts[(r[0],'rent')]+=r[3]
     return counts
 
@@ -139,6 +143,7 @@ def seal(root, commit, run_id, attempt):
     raw=local(root,CATALOG); c=decode(raw); groups=catalog_structure(c)
     manifest_months(c,decode(local(root,'manifest.json')))
     files[CATALOG]=record(raw)
+    mr=local(root,MARKET);market=validate_market(decode(mr),c,files['manifest.json']['sha256'],files[CATALOG]['sha256']);files[MARKET]=record(mr)
     shards={}; counts=Counter()
     for b,f in c['buckets'].items():
         p='apt-index/'+f; raw=local(root,p); counts.update(verify_shard(raw,p,groups[b])); shards[p]=record(raw)
@@ -146,6 +151,8 @@ def seal(root, commit, run_id, attempt):
     for m in c['sanitization']['months']:
         if m['salesIndexed']:expected[(m['month'],'sales')]=m['salesIndexed']
         if m['rentIndexed']:expected[(m['month'],'rent')]=m['rentIndexed']
+    for item in next(r[2] for r in market['regions'] if r[:2]==['','']):
+        if item[2][0]:expected[(item[0],'normal')]=item[2][0]
     require(counts==expected,'월별 분석 건수와 상세 파일 불일치')
     require(set(shards)=={'apt-index/'+p.name for p in (root/'apt-index').glob('detail-*.json')},'사용되지 않는 상세 파일 존재')
     marker={'schema':1,'version':VERSION,'state':'artifact-verified',
@@ -163,7 +170,7 @@ def marker_structure(m):
     require(isinstance(m.get('sourceCommit'),str) and re.fullmatch(r'[0-9a-f]{40}',m['sourceCommit']),'배포 커밋 오류')
     require(isinstance(m.get('runId'),str) and m['runId'].isdigit() and isinstance(m.get('attempt'),str) and m['attempt'].isdigit(),'배포 실행번호 오류')
     files, shards=m.get('files'),m.get('shards')
-    require(isinstance(files,dict) and set(REQUIRED+(CATALOG,))<=set(files)<=set(REQUIRED+(CATALOG,)+ICONS),'필수 공개 파일 목록 오류')
+    require(isinstance(files,dict) and set(REQUIRED+(CATALOG,MARKET))<=set(files)<=set(REQUIRED+(CATALOG,MARKET)+ICONS),'필수 공개 파일 목록 오류')
     require(isinstance(shards,dict) and 0<len(shards)==m.get('shardCount')<=1024 and all(SHARD.fullmatch(p) for p in shards),'상세 공개 파일 목록 오류')
     for p,r in {**files,**shards}.items():
         require(isinstance(r,dict) and isinstance(r.get('sha256'),str) and HEX.fullmatch(r['sha256']) and type(r.get('bytes')) is int and 0<r['bytes']<=MAX_BYTES,f'배포 파일 해시 형식 오류: {p}')
@@ -187,7 +194,7 @@ def downloader(base):
     opener=urllib.request.build_opener(NoRedirect())
     def get(path):
         url=base+path+'?rdguard='+str(time.time_ns())
-        req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','Pragma':'no-cache','Accept-Encoding':'identity','User-Agent':'RealDash-Deploy-Guard/2.8.3'})
+        req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','Pragma':'no-cache','Accept-Encoding':'identity','User-Agent':'RealDash-Deploy-Guard/2.9'})
         try:
             with opener.open(req,timeout=20) as r:
                 require(r.status==200,f'HTTP {r.status}: {path}')
@@ -206,7 +213,7 @@ def check(get, expected=None, repo=None, sample=8, seed=''):
     m=marker_structure(decode(marker)); files=m['files']; shards=m['shards']
     if repo:
         for p in files:
-            if p==CATALOG: continue
+            if p in (CATALOG,MARKET): continue
             require(record(local(repo,p))==files[p],f'최신 저장소 파일과 공개 배포 불일치: {p}')
         for p in ICONS:
             require((repo/p).is_file()==(p in files),f'최신 저장소 ico 상태 불일치: {p}')
@@ -217,11 +224,12 @@ def check(get, expected=None, repo=None, sample=8, seed=''):
     require(catalog['total']==m['total'] and [catalog['months'][0][0],catalog['months'][-1][0]]==m.get('months'),'공개 catalog 단지/계약월 불일치')
     require({'apt-index/'+v for v in catalog['buckets'].values()}==set(shards),'공개 상세 파일 목록 불일치')
     manifest_months(catalog,decode(verified('manifest.json',files['manifest.json'])))
+    validate_market(decode(verified(MARKET,files[MARKET])),catalog,files['manifest.json']['sha256'],files[CATALOG]['sha256'])
     chosen=sample_shards(shards,seed or m['sourceCommit'],sample)
     def check_one(p):
         raw=verified(p,files[p] if p in files else shards[p])
         if p in shards: verify_shard(raw,p,groups[SHARD.fullmatch(p)[1]])
-    paths=[p for p in files if p not in (CATALOG,'manifest.json')]+chosen
+    paths=[p for p in files if p not in (CATALOG,MARKET,'manifest.json')]+chosen
     with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
         list(pool.map(check_one,paths))
     # Marker must still be identical after the multi-request probe; catches concurrent overwrite.
@@ -279,6 +287,8 @@ def check_backup(get_release,get_commit,repo=None,sample=8):
     if repo:require(mr==local(repo,'manifest.json'),'현재 저장소와 백업 manifest 불일치')
     c=decode(cr);groups=catalog_structure(c);manifest_months(c,decode(mr))
     require(c['total']==release.get('total') and len(c['buckets'])==release.get('shardCount'),'백업 단지 수 오류')
+    market=get(MARKET);require(digest(market)==release.get('marketSha'),'백업 시장 인덱스 해시 오류')
+    validate_market(decode(market),c,digest(mr),digest(cr))
     paths=['apt-index/'+p for p in c['buckets'].values()]
     chosen=sample_shards(paths,commit+str(int(time.time())//1800),sample)
     def test(p):verify_shard(get(p),p,groups[SHARD.fullmatch(p)[1]])
