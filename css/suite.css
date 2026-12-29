@@ -113,3 +113,9 @@ html[data-suite] .rd-common-footer{display:block;max-width:var(--rd-max);margin:
 /* v2.7 fifth navigation item: no clipped menu at narrow widths. */
 @media(max-width:960px){.rd-suite-top{flex-wrap:wrap;gap:8px}.rd-suite-nav{order:3;flex:1 0 100%;justify-content:flex-start;overflow-x:auto;scrollbar-width:thin;padding:6px 0;border-top:1px solid var(--rd-line)}.rd-suite-nav a{flex:1 0 auto}.rd-suite-actions{margin-left:auto}}
 .rd-history-tools a.rd-btn{display:inline-flex;align-items:center;text-decoration:none}
+
+/* v2.8 six service links: preserve tap targets rather than squeeze labels. */
+@media(max-width:900px){.rd-suite-top{flex-wrap:wrap;gap:8px}.rd-suite-nav{order:3;flex:1 0 100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding-top:6px;border-top:1px solid var(--rd-line)}.rd-suite-nav a{white-space:normal;font-size:12px;min-height:36px;display:grid;place-items:center;padding:6px 4px}.rd-suite-actions{margin-left:auto}}
+@media(max-width:390px){.rd-suite-nav a{font-size:11px}}
+#my-open{border:1px solid var(--rd-line);border-radius:9px;padding:9px 12px;background:var(--rd-accent-wash);color:var(--rd-accent);font-weight:650;white-space:normal}
+@media(min-width:721px) and (max-width:1100px){html[data-suite=apt] .ai-sectionhead{flex-wrap:wrap}}
