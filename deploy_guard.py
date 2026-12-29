@@ -15,7 +15,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = '2.8.1'
+VERSION = '2.8.2'
 MARKER = 'deploy_status.json'
 CATALOG = 'apt-index/catalog.json'
 REQUIRED = (
@@ -23,7 +23,7 @@ REQUIRED = (
     'js/signal.html', 'js/lab.html', 'js/apt-core.js', 'js/apt-ui.js',
     'js/my-core.js', 'js/my-ui.js', 'js/suite.js', 'js/signal-core.js',
     'js/signal-ui.js', 'js/lab-core.js', 'js/lab-ui.js', 'js/script.js',
-    'js/lab-bridge.js', 'js/deploy-guard-ui.js', 'css/suite.css',
+    'js/lab-bridge.js', 'js/deploy-guard-ui.js', 'js/index-recovery.js', 'css/suite.css',
     'css/apt.css', 'css/my.css', 'css/signal.css', 'css/lab.css',
     'css/style.css', 'css/lab-bridge.css',
 )
@@ -148,7 +148,7 @@ def downloader(base):
     opener=urllib.request.build_opener(NoRedirect())
     def get(path):
         url=base+path+'?rdguard='+str(time.time_ns())
-        req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','Pragma':'no-cache','Accept-Encoding':'identity','User-Agent':'RealDash-Deploy-Guard/2.8.1'})
+        req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','Pragma':'no-cache','Accept-Encoding':'identity','User-Agent':'RealDash-Deploy-Guard/2.8.2'})
         try:
             with opener.open(req,timeout=20) as r:
                 require(r.status==200,f'HTTP {r.status}: {path}')
@@ -203,16 +203,57 @@ def probe(base,expected=None,repo=None,attempts=1,delay=15,stable=0):
             if i+1<attempts:time.sleep(delay)
     raise ValueError('공개 배포 검증 실패 — 404/파일 해시/배포 식별자 확인 필요')
 
-def source(path):
-    m=decode(path.read_bytes())
-    require(isinstance(m,dict),'Pages 설정 확인 실패')
+def repo_urls(repo):
+    require(isinstance(repo,str) and re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repo),'저장소 이름 오류')
+    owner,name=repo.split('/')
+    require(owner not in ('.','..') and name not in ('.','..'),'저장소 이름 오류')
+    pages=f'https://{owner}.github.io/' + ('' if name.lower()==owner.lower()+'.github.io' else name+'/')
+    return pages,f'https://raw.githubusercontent.com/{repo}/'
+
+def source(path,repo=None):
+    try:
+        m=decode(path.read_bytes())
+        require(isinstance(m,dict),'Pages 설정 확인 실패')
+    except (ValueError,OSError,TypeError):
+        m={}
     t=m.get('build_type')
     if t=='legacy':
-        raise ValueError('Pages Source가 Deploy from a branch(legacy)입니다. Settings → Pages → Source를 GitHub Actions로 변경하세요.')
-    if t!='workflow':
-        print('::warning::Pages API에서 build_type 미제공. 공개 배포 파일 검사를 계속합니다.')
+        print('::warning::Pages API가 브랜치 배포(legacy)를 보고함. 인덱스 백업은 계속하며 공식 배포 결과로 최종 판단합니다.')
+    elif t!='workflow':
+        print('::warning::Pages API build_type 미제공. 배포 실행 및 공개 파일 응답으로 확인합니다.')
     else: print('Pages Source: GitHub Actions (workflow)')
-    return validate_base(m.get('html_url',''))
+    if m.get('html_url'):
+        try:return validate_base(m['html_url'])
+        except ValueError:pass
+    require(repo,'Pages URL을 확인할 수 없습니다.')
+    return validate_base(repo_urls(repo)[0])
+
+def check_backup(get_release,get_commit,repo=None,sample=8):
+    release=decode(get_release('release.json'))
+    require(isinstance(release,dict) and release.get('schema')==1 and release.get('kind')=='realdash-index','백업 포인터 형식 오류')
+    commit=release.get('commit','')
+    require(isinstance(commit,str) and re.fullmatch(r'[0-9a-f]{40}',commit),'백업 커밋 오류')
+    get=get_commit(commit)
+    mr=get('manifest.json');cr=get(CATALOG)
+    require(digest(mr)==release.get('manifestSha') and digest(cr)==release.get('catalogSha'),'백업 manifest 또는 catalog 해시 오류')
+    if repo:require(mr==local(repo,'manifest.json'),'현재 저장소와 백업 manifest 불일치')
+    c=decode(cr);groups=catalog_structure(c);manifest_months(c,decode(mr))
+    require(c['total']==release.get('total') and len(c['buckets'])==release.get('shardCount'),'백업 단지 수 오류')
+    paths=['apt-index/'+p for p in c['buckets'].values()]
+    chosen=sample_shards(paths,commit+str(int(time.time())//1800),sample)
+    def test(p):verify_shard(get(p),p,groups[SHARD.fullmatch(p)[1]])
+    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:list(pool.map(test,chosen))
+    print(f'백업 공개 검사 PASS: {c["total"]:,}개 단지 / 상세 {len(chosen)}/{len(paths)} 표본')
+    return release
+
+def probe_backup(repository,repo=None,attempts=3,delay=15):
+    _,raw=repo_urls(repository)
+    for i in range(attempts):
+        try:return check_backup(downloader(raw+'realdash-index/'),lambda sha:downloader(raw+sha+'/'),repo)
+        except (ValueError,TypeError,KeyError,OSError) as e:
+            print(f'백업 공개 검사 {i+1}/{attempts} FAIL: {e}',flush=True)
+            if i+1<attempts:time.sleep(delay)
+    raise ValueError('백업 공개 검증 실패')
 
 def output(key,value):
     if os.environ.get('GITHUB_OUTPUT'):
@@ -225,13 +266,16 @@ def summary(message):
 def cli():
     p=argparse.ArgumentParser();sub=p.add_subparsers(dest='cmd',required=True)
     s=sub.add_parser('seal');s.add_argument('--root',type=Path,required=True);s.add_argument('--commit',required=True);s.add_argument('--run-id',required=True);s.add_argument('--attempt',required=True)
-    s=sub.add_parser('source');s.add_argument('--metadata',type=Path,required=True)
+    s=sub.add_parser('source');s.add_argument('--metadata',type=Path,required=True);s.add_argument('--repository')
     s=sub.add_parser('probe');s.add_argument('--base-url',required=True);s.add_argument('--expected');s.add_argument('--repo',type=Path);s.add_argument('--attempts',type=int,default=1);s.add_argument('--delay',type=int,default=15);s.add_argument('--stable',type=int,default=0)
+    s=sub.add_parser('probe-backup');s.add_argument('--repository',required=True);s.add_argument('--repo',type=Path);s.add_argument('--attempts',type=int,default=3);s.add_argument('--delay',type=int,default=15)
     a=p.parse_args()
     try:
         if a.cmd=='seal':
             h=seal(a.root,a.commit,a.run_id,a.attempt);output('marker_sha',h);output('source_sha',a.commit);summary('배포 전 필수 파일 및 전체 단지 상세 파일 검증 완료.')
-        elif a.cmd=='source':output('base_url',source(a.metadata))
+        elif a.cmd=='source':output('base_url',source(a.metadata,a.repository))
+        elif a.cmd=='probe-backup':
+            r=probe_backup(a.repository,a.repo,a.attempts,a.delay);summary(f'독립 백업 공개 검사 성공 · {r["total"]:,}개 단지. Pages 본 경로의 성공과는 별개.')
         else:
             m=probe(a.base_url,a.expected,a.repo,a.attempts,a.delay,a.stable)
             summary(f'공개 검사 성공 · {m["total"]:,}개 단지 · 상세 파일 {m["shardCount"]}개 중 표본 검사 · 원본 수집률과 별개.')
