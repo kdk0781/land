@@ -134,6 +134,10 @@ jobs:
           node --check js/apt-ui.js
           node tests/test_apt_insight.cjs
           node tests/test_apt_ui.cjs
+          node --check js/my-core.js
+          node --check js/my-ui.js
+          node tests/test_my_insight.cjs
+          node tests/test_my_ui.cjs
           node --check js/signal-core.js
           node --check js/signal-ui.js
           if [[ -f tests/test_guard_status.cjs ]]; then node tests/test_guard_status.cjs; fi
