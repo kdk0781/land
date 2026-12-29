@@ -6,10 +6,11 @@ let catalog=null,entries=[],byId=new Map(),details=new Map(),primary=null,detail
 const status=(s,bad=false)=>{$('index-status').textContent=s;$('index-status').classList.toggle('error',bad)};
 function optionList(node,values,title,format=x=>String(x)){const v=node.value;node.replaceChildren(...(title?[new Option(title,'')]:[]),...values.map(x=>new Option(format(x),x)));if([...node.options].some(o=>o.value===v))node.value=v}
 function loc(e){return [e.sido,e.gu,e.dong,e.address?'지번 '+e.address:'지번 미확인'].join(' · ')}
-async function json(path,cache='default'){const r=await fetch('../apt-index/'+path,{cache,signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error('HTTP '+r.status);const data=await r.arrayBuffer();if(path!=='catalog.json'&&globalThis.crypto?.subtle){const h=[...new Uint8Array(await crypto.subtle.digest('SHA-256',data))].map(x=>x.toString(16).padStart(2,'0')).join('');if(!path.endsWith(h.slice(0,16)+'.json'))throw Error('거래 파일 해시 불일치')}return JSON.parse(new TextDecoder().decode(data))}
+const loader=IndexRecovery.create({validateCatalog:A.prepare});
+
 async function getDetail(id){
  const path=catalog.buckets[A.bucket(id)];if(!path)throw Error('상세 파일 없음');
- if(!details.has(path)){const p=json(path).then(d=>{if(d.schema!==1||!d.units)throw Error('상세 파일 형식 오류');return d.units});details.set(path,p);p.catch(()=>{if(details.get(path)===p)details.delete(path)});while(details.size>12)details.delete(details.keys().next().value)}
+ if(!details.has(path)){const p=loader.detail(path,catalog).then(d=>{if(d.schema!==1||!d.units)throw Error('상세 파일 형식 오류');return d.units});details.set(path,p);p.catch(()=>{if(details.get(path)===p)details.delete(path)});while(details.size>12)details.delete(details.keys().next().value)}
  return A.validateDetail((await details.get(path))[id]);
 }
 function syncGu(){const s=$('sido').value;optionList($('gu'),[...new Set(entries.filter(e=>!s||e.sido===s).map(e=>e.gu))].sort((a,b)=>a.localeCompare(b,'ko')),'전체 시·군·구')}
@@ -113,10 +114,10 @@ function downloadCsv(){
 async function share(){if(!primary)return;const p=new URLSearchParams({id:primary.id,area:$('area').value,from:$('from').value,to:$('to').value,unknown:$('unknown').checked?'1':'0'}),u=new URL(location.href);u.search=p.toString();try{await navigator.clipboard.writeText(u.href);status('현재 단지 분석 링크를 복사했습니다.')}catch{prompt('링크를 복사하세요.',u.href)}}
 async function init(){
  const ticket=++refreshToken;const previous=primary?.id,chosen=$('area').value,savedComparison=[...comparison].map(([id,item])=>[id,item.area]);status('단지 목록을 확인하는 중입니다.');$('refresh').disabled=true;
- try{const c=await json('catalog.json','no-store'),prepared=A.prepare(c);if(ticket!==refreshToken)return;catalog=c;entries=prepared;byId=new Map(entries.map(e=>[e.id,e]));details.clear();comparison.clear();searchMemo=null;optionList($('sido'),[...new Set(entries.map(e=>e.sido))].sort((a,b)=>a.localeCompare(b,'ko')),'전국');syncGu();
+ try{const c=await loader.catalog(),prepared=A.prepare(c);if(ticket!==refreshToken)return;catalog=c;entries=prepared;byId=new Map(entries.map(e=>[e.id,e]));details.clear();comparison.clear();searchMemo=null;optionList($('sido'),[...new Set(entries.map(e=>e.sido))].sort((a,b)=>a.localeCompare(b,'ko')),'전국');syncGu();
  const m=c.months.map(x=>x[0]),first=$('from').value,last=$('to').value;optionList($('from'),m,null,A.monthText);optionList($('to'),m,null,A.monthText);$('from').value=m.includes(Number(first))?first:String(m[0]);$('to').value=m.includes(Number(last))?last:String(m.at(-1));
  const p=new URLSearchParams(location.search);if(!previous){for(const k of ['from','to'])if(m.includes(Number(p.get(k))))$(k).value=p.get(k);$('unknown').checked=p.get('unknown')==='1'}
- safeRange();status(fmt(c.total)+'개 단지 목록 · '+A.monthText(m[0])+' ~ '+A.monthText(m.at(-1))+' · 단지 선택 시 필요한 거래 묶음만 로드');
+ safeRange();status((loader.source(c)==='backup'?'복구 경로 이용 중 · ':'')+fmt(c.total)+'개 단지 목록 · '+A.monthText(m[0])+' ~ '+A.monthText(m.at(-1))+' · 단지 선택 시 필요한 거래 묶음만 로드');
  renderSearch();let id=previous||p.get('id'),wanted=previous?chosen:p.get('area');
  if(!id&&p.get('name')){
   const candidates=entries.filter(e=>e.name===p.get('name')&&e.sido===p.get('sido')&&e.gu===p.get('gu')&&e.dong===p.get('dong')&&e.address===(p.get('address')||''));

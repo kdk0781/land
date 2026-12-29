@@ -1,0 +1,78 @@
+/* Pages-first public index loader. Immutable fallback is restricted to this
+ * public repository, never sends favorites, search terms, or API credentials. */
+(function(root,factory){
+ const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.IndexRecovery=api;
+})(typeof globalThis!=='undefined'?globalThis:this,function(){
+'use strict';
+const SHA=/^[0-9a-f]{64}$/, COMMIT=/^[0-9a-f]{40}$/, SHARD=/^detail-[0-9a-f]{3}-([0-9a-f]{16})\.json$/,MAX=32*1024*1024;
+const RAW='https://raw.githubusercontent.com/kdk0781/land/';
+const parse=b=>JSON.parse(new TextDecoder().decode(b));
+const assert=(x,msg)=>{if(!x)throw Error(msg)};
+const months=m=>{assert(m?.schema===2&&Array.isArray(m.months)&&m.months.length,'공개 manifest 형식 오류');return [...m.months].sort((a,b)=>a.month-b.month).map(x=>[x.month,x.source,x.hash])};
+function match(c,m){
+ assert(c?.schema===1&&Array.isArray(c.months)&&c.months.length&&c.total>0,'단지 목록 형식 오류');
+ assert(JSON.stringify(c.months.map(x=>[x[0],x[1],x[4]]))===JSON.stringify(months(m)),'공개 실거래 자료와 단지 인덱스 버전 불일치');
+}
+function create({fetcher=(...a)=>fetch(...a),cryptoProvider=globalThis.crypto,validateCatalog=()=>{},rawBase=RAW}={}){
+ const contexts=new WeakMap();
+ const stamp=()=>String(Date.now());
+ async function bytes(url,immutable=false){
+  const res=await fetcher(url,{cache:immutable?'default':'no-store',signal:AbortSignal.timeout(30000),credentials:'omit',referrerPolicy:'no-referrer'});
+  if(!res.ok)throw Error('HTTP '+res.status+' · '+url.split('?')[0].split('/').at(-1));
+  const size=Number(res.headers?.get('content-length')||0);assert(size<=MAX,'공개 파일 크기 초과');
+  const raw=new Uint8Array(await res.arrayBuffer());assert(raw.length&&raw.length<=MAX,'공개 파일 크기 오류');return raw;
+ }
+ async function hash(raw){
+  assert(cryptoProvider?.subtle,'브라우저 SHA-256 검사 미지원');
+  return [...new Uint8Array(await cryptoProvider.subtle.digest('SHA-256',raw))].map(v=>v.toString(16).padStart(2,'0')).join('');
+ }
+ async function release(manifestRaw,manifest){
+  const r=parse(await bytes(rawBase+'realdash-index/release.json?rd='+stamp()));
+  assert(r?.schema===1&&r.kind==='realdash-index'&&COMMIT.test(r.commit)&&SHA.test(r.manifestSha)&&SHA.test(r.catalogSha),'복구 포인터 형식 오류');
+  assert(await hash(manifestRaw)===r.manifestSha,'백업 자료와 현재 공개 manifest 불일치');
+  const base=rawBase+r.commit+'/';
+  const backupManifest=await bytes(base+'manifest.json',true);
+  assert(await hash(backupManifest)===r.manifestSha,'백업 manifest 해시 불일치');
+  const raw=await bytes(base+'apt-index/catalog.json',true);
+  assert(await hash(raw)===r.catalogSha,'백업 단지 목록 해시 불일치');
+  const c=parse(raw);match(c,manifest);validateCatalog(c);
+  assert(c.total===r.total&&Object.keys(c.buckets).length===r.shardCount,'백업 단지 수 불일치');
+  return {catalog:c,base:base+'apt-index/',release:r};
+ }
+ async function catalog(){
+  // Never analyze a backup belonging to a different market snapshot.
+  const manifestRaw=await bytes('../manifest.json?rd='+stamp()),manifest=parse(manifestRaw);
+  let first;
+  try{
+   const c=parse(await bytes('../apt-index/catalog.json?rd='+stamp()));
+   match(c,manifest);validateCatalog(c);contexts.set(c,{manifestRaw,manifest,source:'pages',base:'../apt-index/'});return c;
+  }catch(e){first=e;}
+  try{
+   const b=await release(manifestRaw,manifest);
+   contexts.set(b.catalog,{manifestRaw,manifest,source:'backup',base:b.base,backup:b});return b.catalog;
+  }catch(e){throw Error('본 경로 '+first.message+' / 복구 경로 '+e.message)}
+ }
+ async function detail(path,c){
+  const m=SHARD.exec(path),ctx=contexts.get(c);
+  assert(m&&ctx&&Object.values(c.buckets).includes(path),'상세 파일 참조 오류');
+  async function read(base,immutable){
+   const raw=await bytes(base+path,immutable);
+   assert((await hash(raw)).slice(0,16)===m[1],'거래 파일 해시 불일치');
+   const d=parse(raw);assert(d?.schema===1&&d.units&&typeof d.units==='object','자료 형식 오류');return d;
+  }
+  if(ctx.source==='backup')return read(ctx.base,true);
+  try{return await read(ctx.base,true)}catch(first){
+   // Coalesce parallel shard failures; a validated backup may serve ONLY
+   // the exact content-addressed shard referenced by the current catalog.
+   try{
+    if(!ctx.backupPromise){ctx.backupPromise=release(ctx.manifestRaw,ctx.manifest);ctx.backupPromise.catch(()=>{ctx.backupPromise=null})}
+    const b=await ctx.backupPromise;
+    assert(Object.values(b.catalog.buckets).includes(path),'백업 상세 파일 버전 불일치');
+    return await read(b.base,true);
+   }catch(e){throw Error('본 경로 '+first.message+' / 복구 경로 '+e.message)}
+  }
+ }
+ return {catalog,detail,source:c=>contexts.get(c)?.source||'unknown'};
+}
+return {create,match};
+});

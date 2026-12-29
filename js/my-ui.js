@@ -10,8 +10,9 @@ function link(t,href){const a=el('a',t,'mi-link');a.href=href;return a}
 function aptLink(id,area){return 'apt.html?'+new URLSearchParams({id,area})}
 function address(e){return e?loc(e):'현재 목록에서 확인되지 않는 단지'}
 function display(x){return byId.get(x.id)?.name||'목록 미확인 단지'}
-async function json(path){const res=await fetch('../apt-index/'+path,{cache:path==='catalog.json'?'no-store':'default',signal:AbortSignal.timeout(30000)});if(!res.ok)throw Error('HTTP '+res.status);const bytes=await res.arrayBuffer();if(path!=='catalog.json'&&globalThis.crypto?.subtle){const h=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');if(!path.endsWith(h.slice(0,16)+'.json'))throw Error('자료 해시 불일치')}return JSON.parse(new TextDecoder().decode(bytes))}
-async function detail(id,c=catalog){const path=c?.buckets[A.bucket(id)];if(!path)throw Error('자료 파일 없음');if(!cache.has(path)){const p=json(path).then(d=>{if(d.schema!==1||!d.units)throw Error('자료 형식 오류');return d.units});cache.set(path,p);p.catch(()=>{if(cache.get(path)===p)cache.delete(path)});while(cache.size>32)cache.delete(cache.keys().next().value)}return A.validateDetail((await cache.get(path))[id])}
+const loader=IndexRecovery.create({validateCatalog:A.prepare});
+
+async function detail(id,c=catalog){const path=c?.buckets[A.bucket(id)];if(!path)throw Error('자료 파일 없음');if(!cache.has(path)){const p=loader.detail(path,c).then(d=>{if(d.schema!==1||!d.units)throw Error('자료 형식 오류');return d.units});cache.set(path,p);p.catch(()=>{if(cache.get(path)===p)cache.delete(path)});while(cache.size>32)cache.delete(cache.keys().next().value)}return A.validateDetail((await cache.get(path))[id])}
 function blank(host,message){host.replaceChildren(el('p',message,'ai-muted'))}
 function renderLists(){
  const s=M.read();$('mi-count').textContent=s.favorites.length;$('mi-alert-count').textContent=s.alerts.length;$('mi-recent-count').textContent=s.recent.length;$('mi-storage').hidden=!M.storageError();
@@ -27,9 +28,9 @@ function renderLists(){
 }
 async function batch(items,fn,n=4){const out=[];for(let i=0;i<items.length;i+=n)out.push(...await Promise.all(items.slice(i,i+n).map(fn)));return out}
 async function refresh(){if(refreshing)return;refreshing=true;$('mi-refresh').disabled=true;status('공개 목록과 관심 단지 가격을 확인 중입니다.');
- try{const c=await json('catalog.json'),prepared=A.prepare(c);catalog=c;entries=prepared;byId=new Map(entries.map(e=>[e.id,e]));renderLists();const saved=M.read().favorites.slice();let failure=0,changes=0,pending=0;
+ try{const c=await loader.catalog(),prepared=A.prepare(c);catalog=c;entries=prepared;byId=new Map(entries.map(e=>[e.id,e]));renderLists();const saved=M.read().favorites.slice();let failure=0,changes=0,pending=0;
  await batch(saved,async f=>{try{const e=byId.get(f.id);if(!e||!e.areas.includes(f.area)){pending++;return}const snap=M.snapshot(await detail(f.id,c),f.area,c);if(!snap)pending++;if(M.applyAlert(f.id,f.area,snap))changes++}catch{failure++}});
- renderLists();status(fmt(c.total)+'개 단지 · '+A.monthText(c.months[0][0])+' ~ '+A.monthText(c.months.at(-1)[0])+' · 가격 변화 '+changes+'건 · 확인 대기 '+pending+'건 · 조회 실패 '+failure+'건 · '+localTime(new Date().toISOString()));
+ renderLists();status((loader.source(c)==='backup'?'복구 경로 이용 중 · ':'')+fmt(c.total)+'개 단지 · '+A.monthText(c.months[0][0])+' ~ '+A.monthText(c.months.at(-1)[0])+' · 가격 변화 '+changes+'건 · 확인 대기 '+pending+'건 · 조회 실패 '+failure+'건 · '+localTime(new Date().toISOString()));
  if(!selected){const p=new URLSearchParams(location.search);if(byId.has(p.get('id')))choose(p.get('id'),Number(p.get('area')),true)}
  if(analysis&&analysis.catalog!==c&&analysis.version!==version(c)){invalidate('새 공개 자료가 감지되었습니다. 분석을 다시 실행해 주세요.')}
  }catch(e){status('목록 확인 실패: '+e.message+' · 기존 관심 기록은 보존됩니다.');renderLists()}

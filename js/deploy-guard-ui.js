@@ -12,7 +12,7 @@ async function run(){
  if(busy)return;started=true;busy=true;button.disabled=true;result.textContent='단지 목록과 상세 파일 공개 상태 확인 중…';meta.textContent='';
  try{
  const markerBytes=await get('deploy_status.json'),m=json(markerBytes);
- if(m.schema!==1||m.version!=='2.8.1'||m.state!=='artifact-verified'||!Number.isInteger(m.total)||m.total<=0||!m.files||!m.shards)throw Error('현재 버전의 배포 식별 파일이 없습니다.');
+ if(m.schema!==1||m.version!=='2.8.2'||m.state!=='artifact-verified'||!Number.isInteger(m.total)||m.total<=0||!m.files||!m.shards)throw Error('현재 버전의 배포 식별 파일이 없습니다.');
  const c=json(await verify('apt-index/catalog.json',m.files['apt-index/catalog.json']));
  if(c.schema!==1||c.total!==m.total||!Array.isArray(c.entries)||c.entries.length!==c.total||!c.buckets||Object.keys(c.buckets).length!==m.shardCount||Object.keys(m.shards).length!==m.shardCount)throw Error('단지 목록 형식 또는 개수 불일치');
  const paths=Object.values(c.buckets).map(f=>'apt-index/'+f);
@@ -25,7 +25,17 @@ async function run(){
  if(new TextDecoder().decode(again)!==new TextDecoder().decode(markerBytes))throw Error('검사 중 다른 배포가 공개됐습니다.');
  result.textContent='공개 배포 검사 통과 · 단지 '+m.total.toLocaleString('ko-KR')+'개 · 상세 '+m.shardCount+'개 중 1개 표본 및 주요 화면 확인';
  meta.textContent='빌드 시각 '+new Date(m.builtAt).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' · 실행 ID '+m.runId+' · 전체 상세 파일은 Actions에서 배포 전 검증합니다.';
- }catch(e){result.textContent='배포 확인 필요 · '+e.message;meta.textContent='기존 매매·전세 수집률과는 별개입니다. GitHub Actions에서 DEPLOY GUARD 실행 기록을 확인하세요. 자동 복구가 요청되더라도 공개 검증이 통과해야 복구 완료입니다.'}
+ }catch(e){
+ const reason=e.message;
+ try{
+ const loader=IndexRecovery.create({validateCatalog:AptInsight.prepare}),c=await loader.catalog();
+ const path=Object.values(c.buckets)[Math.floor(Object.keys(c.buckets).length/2)];
+ await loader.detail(path,c);
+ const via=loader.source(c)==='backup'?'독립 복구 경로':'단지 공개 경로';
+ result.textContent='Pages 전체 배포 확인 필요 · '+via+' 사용 가능 · '+c.total.toLocaleString('ko-KR')+'개 단지';
+ meta.textContent='본 경로 오류: '+reason+' · 현재 공개 manifest와 목록 일치 및 상세 1개 표본 확인. 단지 분석 이용 가능 상태이며 Pages 전체 복구 완료는 아닙니다.';
+ }catch(b){result.textContent='배포 확인 필요 · '+reason;meta.textContent='독립 복구 경로도 확인되지 않음: '+b.message+' · 수집·검증률은 별개입니다. Actions의 배포 및 백업 공개 검사 내역을 확인하세요.'}
+ }
  finally{busy=false;button.disabled=false}
 }
 button.addEventListener('click',run);
