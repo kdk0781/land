@@ -40,7 +40,14 @@ function summarize(manifest,start,current){
  }
  result.tradePct=result.expected&&!result.unknownTrade.length?result.trade/result.expected*100:null;
  result.rentPct=result.expected&&!result.unknownRent.length?result.rent/result.expected*100:null;
- result.fullExpected=result.unknownDenominator?null:result.expected+result.unverifiedExpected;
+ const a=manifest.integrity,scope=a?.scopeStart===start&&a?.scopeEnd===current&&a?.months===result.months;
+ const calculated=result.expected+result.unverifiedExpected;
+ const total=scope&&validCount(a.expected,Number.MAX_SAFE_INTEGER)&&a.expected>=calculated?a.expected:null;
+ result.fullExpected=result.unknownDenominator?total:calculated;
+ // Do not display a misleading 100% if published aggregation contradicts monthly data.
+ if(scope&&(!Number.isInteger(a.expected)||(!result.unknownDenominator&&a.expected!==calculated)||a.expected<calculated||a.publishedTrade!==result.trade||a.publishedRent!==result.rent)){
+   result.aggregateMismatch=true;result.tradePct=null;result.rentPct=null;result.fullExpected=null;
+ }
  result.verifiedTradePct=result.fullExpected&&!result.unknownTrade.some(m=>!result.unknownMonth.includes(m))?result.trade/result.fullExpected*100:null;
  result.verifiedRentPct=result.fullExpected&&!result.unknownRent.some(m=>!result.unknownMonth.includes(m))?result.rent/result.fullExpected*100:null;
  return result;
@@ -78,7 +85,7 @@ function renderAudit(){
   return '<div class="rd-audit-card"><small>'+label+'</small><strong class="'+(complete?'is-complete':'is-partial')+'">'+pct(display)+'</strong><div class="rd-audit-bar" aria-hidden="true"><i style="width:'+(display??0)+'%"></i></div><p>'+(total!=null?'공개 확인 '+num(ok)+' / '+num(total)+'개 지역·월': '공개 확인 '+num(ok)+'개 지역·월')+'</p><p>'+(known?'남은 수집 '+num(r.expected-ok)+'건': '전체 확인 대기 '+unknown.length+'개월'+(staged?' · 별도 수집 완료 '+num(staged)+'건':''))+'</p></div>';
  }
  host.innerHTML=card('전국 매매 수집률',r.tradePct,r.trade,r.unknownTrade,r.verifiedTradePct,r.stagedTrade)+card('전국 전세 수집률',r.rentPct,r.rent,r.unknownRent,r.verifiedRentPct,r.stagedRent)+
- '<p class="rd-audit-meta">'+monthLabel(r.start)+' ~ '+monthLabel(r.end)+' · 전체 '+r.months+'개월'+(r.unpublished.length?' · 과거 전국 자료 교체 대기 '+r.unpublished.length+'개월. 해당 월은 매매·전세 모두 완료 후 공개합니다.':'')+'<br>수집률은 월별 대상 지역의 자료 확보 여부입니다. 아직 신고되지 않은 거래까지 포함한다는 뜻은 아닙니다.'+(r.legacyRent.length?' 일부 이전 월의 전세는 수집 성공 기록 기준입니다.':'')+'</p>';
+ '<p class="rd-audit-meta">'+(r.aggregateMismatch?'월별 수집 기록과 전체 집계 불일치 · 확인 필요<br>':'')+monthLabel(r.start)+' ~ '+monthLabel(r.end)+' · 전체 '+r.months+'개월'+(r.unpublished.length?' · 과거 전국 자료 교체 대기 '+r.unpublished.length+'개월. 해당 월은 매매·전세 모두 완료 후 공개합니다.':'')+'<br>수집률은 월별 대상 지역의 자료 확보 여부입니다. 아직 신고되지 않은 거래까지 포함한다는 뜻은 아닙니다.'+(r.legacyRent.length?' 일부 이전 월의 전세는 수집 성공 기록 기준입니다.':'')+'</p>';
  host.hidden=false;
 }
 function init(){
