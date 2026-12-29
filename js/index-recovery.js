@@ -11,6 +11,7 @@ const assert=(x,msg)=>{if(!x)throw Error(msg)};
 const months=m=>{assert(m?.schema===2&&Array.isArray(m.months)&&m.months.length,'공개 manifest 형식 오류');return [...m.months].sort((a,b)=>a.month-b.month).map(x=>[x.month,x.source,x.hash])};
 function match(c,m){
  assert(c?.schema===1&&Array.isArray(c.months)&&c.months.length&&c.total>0,'단지 목록 형식 오류');
+ assert(Array.isArray(c.entries)&&c.entries.length===c.total&&c.entries.every(e=>Array.isArray(e)&&Array.isArray(e[8])&&e[8].length&&e[8].every(a=>typeof a==='number'&&Number.isFinite(a)&&a>0&&a<10000)),'단지 목록 면적 형식 오류');
  assert(JSON.stringify(c.months.map(x=>[x[0],x[1],x[4]]))===JSON.stringify(months(m)),'공개 실거래 자료와 단지 인덱스 버전 불일치');
 }
 function create({fetcher=(...a)=>fetch(...a),cryptoProvider=globalThis.crypto,validateCatalog=()=>{},rawBase=RAW}={}){
@@ -74,5 +75,11 @@ function create({fetcher=(...a)=>fetch(...a),cryptoProvider=globalThis.crypto,va
  }
  return {catalog,detail,source:c=>contexts.get(c)?.source||'unknown'};
 }
-return {create,match};
+function sanitizationText(c){
+ const t=c?.sanitization?.totals;
+ if(!t||!Number.isInteger(t.salesExcluded)||!Number.isInteger(t.rentExcluded)||t.salesExcluded<0||t.rentExcluded<0)return ' · 면적 검증 보고서 미확인';
+ if(!t.salesExcluded&&!t.rentExcluded)return ' · 면적 분석 제외 0건';
+ return ' · 비정상 면적 분석 제외: 매매 '+t.salesExcluded.toLocaleString('ko-KR')+'건 / 전세 '+t.rentExcluded.toLocaleString('ko-KR')+'건 (원본 보존)';
+}
+return {create,match,sanitizationText};
 });

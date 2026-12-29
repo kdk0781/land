@@ -74,7 +74,7 @@ function renderDetail(){
  metric('기간 전세 계약',fmt(r.rentTotal)+'건','독립 전세 집계 · 매매와 중복 계산 안 함');
  metric('계약 해제',fmt(r.cancelled)+'건','해제 여부 미확인 '+fmt(r.unknown)+'건');
  const scope=catalog.months.filter(m=>m[0]>=start&&m[0]<=end),missing=A.monthRange(start,end).length-scope.length,partial=scope.filter(m=>!m[2]||!m[3]).length;
- $('detail-note').textContent=[primary.address?'동·단지명·지번 동일 기준':'지번 미확인 별도 자료 · 단지 동일성 확인 필요',partial||missing?'선택 기간 '+(partial+missing)+'개월 전국 원본 검증/수집 미완료 또는 과거 자료 포함':'선택 기간 전국 매매·전세 원본 검증 완료','최근 거래는 신고·정정 시차가 있습니다.'].join(' · ');
+ $('detail-note').textContent=[primary.address?'동·단지명·지번 동일 기준':'지번 미확인 별도 자료 · 단지 동일성 확인 필요',partial||missing?'선택 기간 '+(partial+missing)+'개월 전국 원본 검증/수집 미완료 또는 과거 자료 포함':'선택 기간 전국 매매·전세 원본 검증 완료','최근 거래는 신고·정정 시차가 있습니다.'].join(' · ')+IndexRecovery.sanitizationText(catalog);
  $('monthly').replaceChildren();for(const m of r.timeline)addRow($('monthly'),[A.monthText(m.ym),money(m.sale),fmt(m.tradeCount),money(m.rent),fmt(m.rentCount),m.ratio==null?'—':m.ratio.toFixed(1)+'%']);
  $('floors').replaceChildren();for(const f of r.floors)addRow($('floors'),[f.floor+'층',fmt(f.count),money(f.median)]);if(!r.floors.length)addRow($('floors'),['분석 거래 없음','—','—']);
  if(globalThis.MyInsight){
@@ -117,7 +117,7 @@ async function init(){
  try{const c=await loader.catalog(),prepared=A.prepare(c);if(ticket!==refreshToken)return;catalog=c;entries=prepared;byId=new Map(entries.map(e=>[e.id,e]));details.clear();comparison.clear();searchMemo=null;optionList($('sido'),[...new Set(entries.map(e=>e.sido))].sort((a,b)=>a.localeCompare(b,'ko')),'전국');syncGu();
  const m=c.months.map(x=>x[0]),first=$('from').value,last=$('to').value;optionList($('from'),m,null,A.monthText);optionList($('to'),m,null,A.monthText);$('from').value=m.includes(Number(first))?first:String(m[0]);$('to').value=m.includes(Number(last))?last:String(m.at(-1));
  const p=new URLSearchParams(location.search);if(!previous){for(const k of ['from','to'])if(m.includes(Number(p.get(k))))$(k).value=p.get(k);$('unknown').checked=p.get('unknown')==='1'}
- safeRange();status((loader.source(c)==='backup'?'복구 경로 이용 중 · ':'')+fmt(c.total)+'개 단지 목록 · '+A.monthText(m[0])+' ~ '+A.monthText(m.at(-1))+' · 단지 선택 시 필요한 거래 묶음만 로드');
+ safeRange();status((loader.source(c)==='backup'?'복구 경로 이용 중 · ':'')+fmt(c.total)+'개 단지 목록 · '+A.monthText(m[0])+' ~ '+A.monthText(m.at(-1))+' · 단지 선택 시 필요한 거래 묶음만 로드'+IndexRecovery.sanitizationText(c));
  renderSearch();let id=previous||p.get('id'),wanted=previous?chosen:p.get('area');
  if(!id&&p.get('name')){
   const candidates=entries.filter(e=>e.name===p.get('name')&&e.sido===p.get('sido')&&e.gu===p.get('gu')&&e.dong===p.get('dong')&&e.address===(p.get('address')||''));
