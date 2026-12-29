@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 import deploy_guard as D
+from build_market_index import build as market_build
 
 def write(root,p,obj):
     f=root/p;f.parent.mkdir(parents=True,exist_ok=True)
@@ -21,6 +22,8 @@ class GuardTests(unittest.TestCase):
         write(self.root,'manifest.json',{'months':[{'month':202612,'source':'molit','count':1,'hash':'a'*16}]})
         self.totals={'salesInput':1,'salesIndexed':1,'salesExcluded':0,'rentInput':3,'rentIndexed':3,'rentExcluded':0,'rentExcludedGroups':0}
         write(self.root,D.CATALOG,{'schema':1,'entries':[[id_,'서울','중랑구','상봉동','테스트','1',1,3,[84.95]]],'months':[[202612,'molit',False,False,'a'*16]],'total':1,'buckets':{b:self.shard.split('/')[-1]},'sanitization':{'schema':1,'months':[{'month':202612,**self.totals,'saleReasons':{},'rentReasons':{}}],'totals':self.totals}})
+        write(self.root,'districts.json',{'11260':['서울','중랑구']})
+        market_build(self.root,self.root)
         self.sha=D.seal(self.root,'a'*40,'100','1')
     def tearDown(self):self.tmp.cleanup()
     def get(self,path):return (self.root/path).read_bytes()

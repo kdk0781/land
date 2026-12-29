@@ -1,0 +1,17 @@
+const A=require('../js/market-intel-core'),assert=require('node:assert/strict');
+const ys=[202601,202602,202603,202604,202605,202606,202607];
+const m={schema:2,months:ys.map(ym=>({month:ym,source:'molit',hash:String(ym),coverage:{expected:2,fresh:2,rentFresh:2,failed:0,rentFailed:0},integrity:{expected:2,tradeVerified:2,rentVerified:2}}))};
+const months=m.months.map(x=>[x.month,x.source,true,true,x.hash]);
+const values=ys.map((ym,j)=>{const v=j<3?[10,100,12,50]:j<6?[20,105,15,55]:[2000,999,2000,999];return [ym,'national',v,[0,null,0,null],v,[0,null,0,null]]});
+const fixture={schema:1,bands:['all','small','mid','large'],months,regions:[['','',values],['서울','중랑구',values]]};
+const data=A.prepare(fixture,m);
+assert.equal(A.closedEnd(data,202607),202606);
+const r=data.map.get(A.key('',''));
+const v=A.compare(data,r,202606,3,'all');assert.equal(v.direction,'상승');assert.equal(v.activity,'거래 증가');assert(Math.abs(v.trade.price-5)<1e-9);assert.equal(v.trade.volume,100);assert(Math.abs(v.rent.price-10)<1e-9);
+const small=A.compare(data,r,202606,3,'small');assert.equal(small.direction,'대기');assert.equal(small.trade.price,null);
+const district=data.map.get(A.key('서울','중랑구'));district.rows.set(202603,[202603,'other',...values[2].slice(2)]);assert.equal(A.compare(data,district,202606,3,'all').direction,'대기');
+data.meta.get(202604)[2]=false;const t=A.compare(data,r,202606,3,'all');assert.equal(t.trade.ok,false);assert.equal(t.rent.ok,true);
+assert.equal(A.shift(202601,-1),202512);assert.equal(A.csv('=SUM(1)'), '"\'=SUM(1)"');
+assert.throws(()=>A.prepare({...fixture,months:fixture.months.slice(1)},m),/불일치/);
+assert.equal(A.compare(data,r,202602,3,'all').trade.ok,false);
+console.log('MARKET INTELLIGENCE: period gate, closed month, prices/volume, low sample, changing boundaries, coverage, separate rent, CSV PASS');

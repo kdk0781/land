@@ -5,6 +5,7 @@ import deploy_guard as D
 import test_deploy_guard as fixtures
 from test_deploy_guard import write
 from recovery_target import plan
+from build_market_index import build as market_build
 
 class SanitizerTests(unittest.TestCase):
     def test_area_edges(self):
@@ -32,6 +33,7 @@ class SanitizerTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(),raw);self.assertEqual(manifest.read_bytes(),before)
             for p in D.REQUIRED:
                 if p!='manifest.json':write(root,p,b'fixture')
+            market_build(root,root)
             D.seal(root,'a'*40,'1','1')
             D.check(lambda p:(root/p).read_bytes())
             c['sanitization']['months'][0]['salesExcluded']-=1
