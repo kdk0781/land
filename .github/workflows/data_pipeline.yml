@@ -20,6 +20,7 @@ on:
       - update_all.py
       - build_apt_index.py
       - build_market_index.py
+      - build_match_index.py
       - build_smart_boundary.py
       - deploy_guard.py
       - publish_index.py
@@ -139,13 +140,16 @@ jobs:
         run: python update_all.py
       - name: Validate source and optional unit tests
         run: |
-          python -m py_compile fetch_data.py update_all.py recovery_journal.py recovery_backup.py smart_validation.py data_integrity.py build_apt_index.py build_market_index.py build_smart_boundary.py deploy_guard.py publish_index.py recovery_target.py
+          python -m py_compile fetch_data.py update_all.py recovery_journal.py recovery_backup.py smart_validation.py data_integrity.py build_apt_index.py build_market_index.py build_match_index.py build_smart_boundary.py deploy_guard.py publish_index.py recovery_target.py
           node --check js/deal-core.js
           node --check js/deal-ui.js
           node tests/test_deal.cjs
           node --check js/alert-core.js
           node --check js/alert-ui.js
           node tests/test_smart_alert.cjs
+          node --check js/match-core.js
+          node --check js/match-ui.js
+          node tests/test_smart_match.cjs
           node --check js/map-core.js
           node --check js/map-ui.js
           node tests/test_smart_map.cjs
