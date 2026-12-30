@@ -30,6 +30,9 @@ class GuardTests(unittest.TestCase):
     def test_valid_artifact_live(self):
         m=D.check(self.get,self.sha,self.root)
         self.assertEqual(m['total'],1);self.assertEqual(m['shardCount'],1)
+    def test_match_hash_mismatch(self):
+        write(self.root,D.MATCH,b"changed")
+        with self.assertRaisesRegex(ValueError,"해시/크기"):D.check(self.get,self.sha)
     def test_catalog_404(self):
         def get(p):
             if p==D.CATALOG:raise ValueError('HTTP 404: '+p)

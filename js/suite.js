@@ -112,7 +112,7 @@ function statusPreview(value){
  if(text.length<76)return '';
  // Do not downplay warnings. Ordinary zero counters are not warnings.
  const alert=text.replace(/(?:확인 대기|조회 실패|오류|누락|남은 수집|미확인)\s*0\s*(?:건|개|개월)?/g,'');
- if(/실패|오류|불일치|누락|미확인|확인 필요|확인 불가|검증 대기|수집 대기|미완료|미검증|읽지 못|다시 시도|잠정|일부 실패/.test(alert))return '';
+ if(/실패|오류|불일치|누락|미확인|확인 필요|확인 불가|검증 대기|수집 대기|미완료|읽지 못|다시 시도|잠정|일부 실패/.test(alert))return '';
  if(parts.length<3)return '';
  const first=parts.slice(0,2);
  const caution=parts.slice(2).filter(s=>/분석 제외|복구 경로|원본 보존|신고 진행|신고 시차/.test(s));
@@ -140,7 +140,7 @@ const loadIds=new Set(['index-status','status','map-status','map-detail-status',
 const statuses=new WeakMap(), tables=new WeakMap();
 let navPanel,navMore,navHost,navLinks=[],headerReady=false,compact=false,scheduled=false,tableCounter=0;
 function activePage(){return root.dataset.suite==='signal'&&location.hash==='#data-guard'?'guard':root.dataset.suite}
-const labels={realdash:['홈','실거래 시세표','home'],signal:['시장','LAND SIGNAL','chart'],lab:['시장 분석','MARKET LAB','chart'],apt:['단지','APT INSIGHT','building'],my:['관심 단지','MY INSIGHT','star'],map:['지도','SMART MAP','map'],guard:['데이터 상태','DATA GUARD','shield']};
+const labels={realdash:['홈','실거래 시세표','home'],signal:['시장','LAND SIGNAL','chart'],lab:['시장 분석','MARKET LAB','chart'],apt:['단지','APT INSIGHT','building'],my:['관심 단지','MY INSIGHT','star'],map:['지도','SMART MAP','map'],guard:['데이터 상태','DATA GUARD','shield'],match:['맞춤 추천','SMART MATCH','star']};
 const paths={home:'M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z',chart:'M4 19V5M4 19h16M8 15l4-5 4 2 4-6',building:'M4 21V7l8-4 8 4v14M2 21h20M9 9h1m4 0h1m-6 4h1m4 0h1m-6 4h1m4 0h1',star:'m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z',map:'m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zm6-3v15m6-12v15',shield:'M12 3 4 6v6c0 4 4 7.5 8 9 4-1.5 8-5 8-9V6zm-4 9 3 3 5-6',more:'M5 12h.01M12 12h.01M19 12h.01'};
 function icon(name){
  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');
@@ -154,20 +154,20 @@ function updateNav(){
  if(!navHost)return;
  const active=activePage();
  for(const a of navLinks){const on=a.dataset.rdPage===active;a.classList.toggle('is-current',on);if(on)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')}
- navMore.classList.toggle('is-current',['lab','my','guard'].includes(active));
+ navMore.classList.toggle('is-current',['lab','my','guard','match'].includes(active));
 }
 function installNav(){
  const links=[...document.querySelectorAll('.rd-suite-nav a[data-suite-page]')];
  if(links.length<7||$('rd-mobile-nav'))return;
  const href=new Map(links.map(a=>[a.dataset.suitePage,a.getAttribute('href')]));
- if(Object.keys(labels).some(k=>!href.get(k)))return;
+ if(Object.keys(labels).some(k=>k!=='match'&&!href.get(k)))return;
  navHost=node('nav','rd-mobile-nav');navHost.id='rd-mobile-nav';navHost.setAttribute('aria-label','모바일 서비스 메뉴');
  const row=node('div','rd-mobile-row');
  const create=(key,full)=>{const a=node('a','rd-mobile-link');a.href=href.get(key);a.dataset.rdPage=key;a.setAttribute('aria-label',labels[key][1]);a.append(icon(labels[key][2]),node('span','',labels[key][full?1:0]));navLinks.push(a);a.addEventListener('click',()=>setMore(false));return a};
  for(const k of ['realdash','signal','apt','map'])row.append(create(k,false));
  navMore=node('button','rd-mobile-link');navMore.type='button';navMore.append(icon('more'),node('span','','더보기'));navMore.setAttribute('aria-controls','rd-mobile-more');navMore.setAttribute('aria-expanded','false');row.append(navMore);
  navPanel=node('div','rd-mobile-more');navPanel.id='rd-mobile-more';navPanel.hidden=true;
- for(const k of ['lab','my','guard'])navPanel.append(create(k,true));
+ for(const k of ['lab','my','match','guard'])if(href.has(k))navPanel.append(create(k,true));
  navMore.addEventListener('click',()=>setMore(navPanel.hidden));
  document.addEventListener('pointerdown',e=>{if(!navPanel.hidden&&!navHost.contains(e.target))setMore(false)});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!navPanel.hidden){e.preventDefault();setMore(false,true)}});
@@ -277,7 +277,7 @@ function scan(){
  scheduled=false;updateCompact();updateNav();
  for(const id of new Set([...statusIds,...loadIds])){const el=$(id);if(el)attachStatus(el)}
  installLoader();
- for(const t of document.querySelectorAll('main table,dialog table,.modal-panel table'))prepareTable(t);
+ for(const t of document.querySelectorAll('main table,.modal-panel table'))prepareTable(t);
 }
 function schedule(){if(!scheduled){scheduled=true;(window.requestAnimationFrame||window.setTimeout)(scan)}}
 function start(){
@@ -289,7 +289,6 @@ function start(){
   const observer=new MutationObserver(records=>{if(records.some(r=>!(r.target.nodeType===1?r.target:r.target.parentElement)?.closest?.('.rd-status-toggle,.rd-skeleton,.rd-table-tools,.rd-mobile-nav')))schedule()});
   const main=document.querySelector('main');if(main)observer.observe(main,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden']});
   const header=document.querySelector('.app-header');if(header)observer.observe(header,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden']});
-  for(const modal of document.querySelectorAll('dialog,.modal-overlay'))observer.observe(modal,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden']});
  }
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();

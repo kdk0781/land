@@ -5,7 +5,7 @@ const el=(tag,t,cls)=>{const e=document.createElement(tag);if(t!=null)e.textCont
 const num=x=>Number.isFinite(x)?x.toLocaleString('ko-KR',{maximumFractionDigits:0}):'—',pct=x=>Number.isFinite(x)?(x>0?'+':'')+x.toFixed(1)+'%':'—',money=x=>Number.isFinite(x)?(x/10000).toFixed(2)+'억':'—',price=x=>Number.isFinite(x)?x.toLocaleString('ko-KR',{maximumFractionDigits:1})+'만원/㎡':'—';
 const loadMarket=M.createMarketLoader(C),loader=IndexRecovery.create({validateCatalog:A.prepare});
 let market=null,catalog=null,entries=[],byId=new Map(),cache=new Map(),selected=null,detail=null,limit=30,ticket=0,run=0,searchTimer,base=false;
-let dealTicket=0;
+let dealTicket=0,matchDeepLink=true;
 const values=(id,array,placeholder,v='')=>{const s=$(id);s.replaceChildren(...(placeholder===null?[]:[new Option(placeholder,'')]),...array.map(x=>new Option(typeof x==='number'?A.monthText(x):x,x)));if(array.map(String).includes(String(v)))s.value=String(v)};
 const sort=a=>[...new Set(a)].sort((a,b)=>a.localeCompare(b,'ko'));
 const s=()=>$('map-sido').value,g=()=>$('map-gu').value,band=()=>$('map-band').value,n=()=>Number($('map-period').value),key=()=>$('map-metric').value;
@@ -80,6 +80,7 @@ async function init(){clearDealFilter();
  let msgs=[];if(m.status==='fulfilled'){market=m.value;msgs.push(market.source+' · '+C.fmtMonth(market.data.ys[0])+' ~ '+C.fmtMonth(market.data.ys.at(-1))+' · 시장 원본 버전 일치')}else msgs.push('시장 분석 불가: '+m.reason.message);
  if(c.status==='fulfilled'){try{const next=c.value;if(market&&JSON.stringify(next.months)!==JSON.stringify(market.months))throw Error('시장 자료와 단지 목록 버전 불일치 · 자료 갱신 필요');entries=A.prepare(next);catalog=next;byId=new Map(entries.map(e=>[e.id,e]));msgs.push(num(catalog.total)+'개 단지 · '+(loader.source(catalog)==='backup'?'독립 복구 경로':'Pages 공개 경로')+IndexRecovery.sanitizationText(catalog))}catch(e){msgs.push('단지 분석 불가: '+e.message)}}else msgs.push('단지 분석 불가: '+c.reason.message);
  $('map-status').textContent=msgs.join(' / ');setRegion(oldS,oldG);$('map-refresh').disabled=false;
+ if(matchDeepLink&&catalog&&typeof location!=='undefined'){matchDeepLink=false;const q=new URLSearchParams(location.search),e=byId.get(q.get('id'));if(e){setRegion(e.sido,e.gu);await pick(e);if(selected?.id===e.id&&detail){let a=Number(q.get('area'));if(e.areas.includes(a)){$('map-apt-area').value=String(a);renderDetail()}if(location.hash==='#match-location')$('smart-locate').scrollIntoView({block:'center'})}}}
 }
 function clearDealFilter(){++dealTicket;const h=$('deal-map-results'),msg=$('deal-map-status'),btn=$('deal-map-run');if(h)h.replaceChildren();if(msg)msg.textContent='조건 검색을 실행하세요. 현재 검색어와 지역을 사용합니다.';if(btn)btn.disabled=false}
 async function dealFilter(){

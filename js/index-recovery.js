@@ -38,19 +38,19 @@ function create({fetcher=(...a)=>fetch(...a),cryptoProvider=globalThis.crypto,va
   assert(await hash(raw)===r.catalogSha,'백업 단지 목록 해시 불일치');
   const c=parse(raw);match(c,manifest);validateCatalog(c);
   assert(c.total===r.total&&Object.keys(c.buckets).length===r.shardCount,'백업 단지 수 불일치');
-  return {catalog:c,base:base+'apt-index/',release:r};
+  return {catalog:c,base:base+'apt-index/',release:r,catalogRaw:raw};
  }
  async function catalog(){
   // Never analyze a backup belonging to a different market snapshot.
   const manifestRaw=await bytes('../manifest.json?rd='+stamp()),manifest=parse(manifestRaw);
   let first;
   try{
-   const c=parse(await bytes('../apt-index/catalog.json?rd='+stamp()));
-   match(c,manifest);validateCatalog(c);contexts.set(c,{manifestRaw,manifest,source:'pages',base:'../apt-index/'});return c;
+   const catalogRaw=await bytes('../apt-index/catalog.json?rd='+stamp()),c=parse(catalogRaw);
+   match(c,manifest);validateCatalog(c);contexts.set(c,{manifestRaw,manifest,catalogRaw,source:'pages',base:'../apt-index/'});return c;
   }catch(e){first=e;}
   try{
    const b=await release(manifestRaw,manifest);
-   contexts.set(b.catalog,{manifestRaw,manifest,source:'backup',base:b.base,backup:b});return b.catalog;
+   contexts.set(b.catalog,{manifestRaw,manifest,catalogRaw:b.catalogRaw,source:'backup',base:b.base,backup:b});return b.catalog;
   }catch(e){throw Error('본 경로 '+first.message+' / 복구 경로 '+e.message)}
  }
  async function detail(path,c){
@@ -73,7 +73,27 @@ function create({fetcher=(...a)=>fetch(...a),cryptoProvider=globalThis.crypto,va
    }catch(e){throw Error('본 경로 '+first.message+' / 복구 경로 '+e.message)}
   }
  }
- return {catalog,detail,source:c=>contexts.get(c)?.source||'unknown'};
+ async function matchIndex(c){
+  const ctx=contexts.get(c);assert(ctx,'단지 목록 확인 필요');
+  const catSha=await hash(ctx.catalogRaw),manifestSha=await hash(ctx.manifestRaw);
+  async function read(base,recordHash,immutable){
+   assert(SHA.test(recordHash||''),'추천 인덱스 공개 해시 없음');
+   const raw=await bytes(base+'match.json'+(immutable?'':'?rd='+stamp()),immutable);
+   assert(await hash(raw)===recordHash,'추천 인덱스 해시 불일치');
+   const d=parse(raw);assert(d.schema===1&&d.catalogSha===catSha&&d.manifestSha===manifestSha,'추천 인덱스 버전 불일치');
+   return d;
+  }
+  if(ctx.source==='backup')return read(ctx.base,ctx.backup.release.matchSha,true);
+  try{
+   const marker=parse(await bytes('../deploy_status.json?rd='+stamp()));
+   assert(marker.state==='artifact-verified'&&marker.files?.['apt-index/catalog.json']?.sha256===catSha&&marker.files?.['manifest.json']?.sha256===manifestSha,'배포 자료 버전 불일치');
+   return await read(ctx.base,marker.files?.['apt-index/match.json']?.sha256,false);
+  }catch(first){
+   try{const backup=await release(ctx.manifestRaw,ctx.manifest);assert(backup.release.catalogSha===catSha,'추천 백업 목록 버전 불일치');return await read(backup.base,backup.release.matchSha,true)}
+   catch(e){throw Error('추천 공개 '+first.message+' / 복구 '+e.message)}
+  }
+ }
+ return {catalog,detail,matchIndex,source:c=>contexts.get(c)?.source||'unknown'};
 }
 function sanitizationText(c){
  const t=c?.sanitization?.totals;

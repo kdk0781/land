@@ -44,7 +44,7 @@ html[data-suite=map] *{box-sizing:border-box}html[data-suite=map] [hidden]{displ
   html[data-suite=realdash] .rd-suite-top {padding:12px 0;min-height:72px}
   html[data-suite] .rd-suite-brand {gap:10px;min-width:0}
   html[data-suite] .rd-suite-name {font-size:20px;line-height:1.25}
-  html[data-suite] .rd-suite-nav {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;align-items:stretch;min-width:0}
+  html[data-suite] .rd-suite-nav {display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px;align-items:stretch;min-width:0}
   html[data-suite] .rd-suite-nav a {display:flex;align-items:center;justify-content:center;min-height:44px;min-width:0;padding:8px 5px;white-space:normal;line-height:1.35;font-size:12px;word-break:keep-all}
   html[data-suite] .rd-suite-actions {gap:8px;min-width:0}
   html[data-suite] .rd-suite-actions button {min-height:44px}
@@ -201,7 +201,7 @@ html[data-suite=map] *{box-sizing:border-box}html[data-suite=map] [hidden]{displ
   html[data-suite] .rd-suite-name {font-size:18px}
   html[data-suite] .rd-suite-nav {grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
   html[data-suite] .rd-suite-nav a {font-size:11px;padding:7px 4px;min-height:44px}
-  html[data-suite] .rd-suite-nav a:last-child {grid-column:span 2}
+  html[data-suite] .rd-suite-nav a:last-child {grid-column:span 1}
   html[data-suite] :is(.main-wrap,.ai-main,.map-main),html[data-suite=signal] main,html[data-suite=lab] main {padding-top:22px;padding-bottom:32px}
   html[data-suite] :is(.metric,.kpi,.ai-kpi,.map-kpi,.rd-audit-card,.mi-card) {padding:12px}
   html[data-suite] :is(.scroll,.table-wrap,.ai-scroll,.map-table-wrap,.mi-scroll) :is(th,td) {padding:10px 8px;font-size:12px}

@@ -22,6 +22,7 @@ async function run(){
  await verify('manifest.json',m.files['manifest.json']);
  await Promise.all(['js/apt.html','js/my.html','js/my-ui.js','js/apt-ui.js','js/map.html','js/map-core.js','js/map-ui.js','css/map-intel.css','css/smart-map.css','js/smart-map-core.js','js/smart-map-ui.js','js/smart-map-config.js'].map(p=>verify(p,m.files[p])));
  await verify('apt-index/market.json',m.files['apt-index/market.json']);
+ if(m.files['apt-index/match.json']){await Promise.all(['apt-index/match.json','js/match.html','js/match-core.js','js/match-ui.js','css/match.css'].map(p=>verify(p,m.files[p])))}else throw Error('SMART MATCH 배포 인덱스 없음');
  const boundary=json(await verify('smart-map/boundaries.json',m.files['smart-map/boundaries.json']));
  if(boundary.schema!==1||!['ready','unavailable'].includes(boundary.state))throw Error('행정경계 상태 오류');
  const again=await get('deploy_status.json');
