@@ -16,10 +16,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = '3.0'
+VERSION = '3.1'
 MARKER = 'deploy_status.json'
 CATALOG = 'apt-index/catalog.json'
 from build_market_index import MARKET, validate as validate_market
+from build_smart_boundary import PATH as BOUNDARY, validate as validate_boundary, no_data, write as write_boundary
 REQUIRED = (
     'index.html', '404.html', 'manifest.json', 'js/apt.html', 'js/my.html',
     'js/signal.html', 'js/lab.html', 'js/apt-core.js', 'js/apt-ui.js',
@@ -30,6 +31,7 @@ REQUIRED = (
     'css/style.css', 'css/lab-bridge.css', 'js/market-intel-core.js',
     'js/market-intel-ui.js', 'css/market-intel.css',
     'js/map.html', 'js/map-core.js', 'js/map-ui.js', 'css/map-intel.css',
+    'js/smart-map-core.js', 'js/smart-map-ui.js', 'js/smart-map-config.js', 'css/smart-map.css',
 )
 ICONS = ('ico/favicon.ico', 'ico/favicon-32.png', 'ico/apple-touch-icon.png')
 HEX = re.compile(r'[0-9a-f]{64}')
@@ -139,6 +141,8 @@ def sample_shards(paths, seed, n=8):
 def seal(root, commit, run_id, attempt):
     require(re.fullmatch(r'[0-9a-f]{40}',commit) and re.fullmatch(r'[0-9]+',run_id) and re.fullmatch(r'[0-9]+',attempt),'배포 식별자 오류')
     files={p:record(local(root,p)) for p in REQUIRED}
+    if not (root/BOUNDARY).exists(): write_boundary(root/BOUNDARY,no_data())
+    br=local(root,BOUNDARY); validate_boundary(decode(br)); files[BOUNDARY]=record(br)
     for p in ICONS:
         if (root/p).is_file(): files[p]=record(local(root,p))
     raw=local(root,CATALOG); c=decode(raw); groups=catalog_structure(c)
@@ -171,7 +175,7 @@ def marker_structure(m):
     require(isinstance(m.get('sourceCommit'),str) and re.fullmatch(r'[0-9a-f]{40}',m['sourceCommit']),'배포 커밋 오류')
     require(isinstance(m.get('runId'),str) and m['runId'].isdigit() and isinstance(m.get('attempt'),str) and m['attempt'].isdigit(),'배포 실행번호 오류')
     files, shards=m.get('files'),m.get('shards')
-    require(isinstance(files,dict) and set(REQUIRED+(CATALOG,MARKET))<=set(files)<=set(REQUIRED+(CATALOG,MARKET)+ICONS),'필수 공개 파일 목록 오류')
+    require(isinstance(files,dict) and set(REQUIRED+(CATALOG,MARKET,BOUNDARY))<=set(files)<=set(REQUIRED+(CATALOG,MARKET,BOUNDARY)+ICONS),'필수 공개 파일 목록 오류')
     require(isinstance(shards,dict) and 0<len(shards)==m.get('shardCount')<=1024 and all(SHARD.fullmatch(p) for p in shards),'상세 공개 파일 목록 오류')
     for p,r in {**files,**shards}.items():
         require(isinstance(r,dict) and isinstance(r.get('sha256'),str) and HEX.fullmatch(r['sha256']) and type(r.get('bytes')) is int and 0<r['bytes']<=MAX_BYTES,f'배포 파일 해시 형식 오류: {p}')
@@ -195,7 +199,7 @@ def downloader(base):
     opener=urllib.request.build_opener(NoRedirect())
     def get(path):
         url=base+path+'?rdguard='+str(time.time_ns())
-        req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','Pragma':'no-cache','Accept-Encoding':'identity','User-Agent':'RealDash-Deploy-Guard/3.0'})
+        req=urllib.request.Request(url,headers={'Cache-Control':'no-cache','Pragma':'no-cache','Accept-Encoding':'identity','User-Agent':'RealDash-Deploy-Guard/3.1'})
         try:
             with opener.open(req,timeout=20) as r:
                 require(r.status==200,f'HTTP {r.status}: {path}')
@@ -214,7 +218,7 @@ def check(get, expected=None, repo=None, sample=8, seed=''):
     m=marker_structure(decode(marker)); files=m['files']; shards=m['shards']
     if repo:
         for p in files:
-            if p in (CATALOG,MARKET): continue
+            if p in (CATALOG,MARKET,BOUNDARY): continue
             require(record(local(repo,p))==files[p],f'최신 저장소 파일과 공개 배포 불일치: {p}')
         for p in ICONS:
             require((repo/p).is_file()==(p in files),f'최신 저장소 ico 상태 불일치: {p}')
@@ -226,11 +230,12 @@ def check(get, expected=None, repo=None, sample=8, seed=''):
     require({'apt-index/'+v for v in catalog['buckets'].values()}==set(shards),'공개 상세 파일 목록 불일치')
     manifest_months(catalog,decode(verified('manifest.json',files['manifest.json'])))
     validate_market(decode(verified(MARKET,files[MARKET])),catalog,files['manifest.json']['sha256'],files[CATALOG]['sha256'])
+    validate_boundary(decode(verified(BOUNDARY,files[BOUNDARY])))
     chosen=sample_shards(shards,seed or m['sourceCommit'],sample)
     def check_one(p):
         raw=verified(p,files[p] if p in files else shards[p])
         if p in shards: verify_shard(raw,p,groups[SHARD.fullmatch(p)[1]])
-    paths=[p for p in files if p not in (CATALOG,MARKET,'manifest.json')]+chosen
+    paths=[p for p in files if p not in (CATALOG,MARKET,BOUNDARY,'manifest.json')]+chosen
     with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
         list(pool.map(check_one,paths))
     # Marker must still be identical after the multi-request probe; catches concurrent overwrite.
