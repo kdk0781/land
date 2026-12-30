@@ -143,6 +143,9 @@ jobs:
           node --check js/deal-core.js
           node --check js/deal-ui.js
           node tests/test_deal.cjs
+          node --check js/alert-core.js
+          node --check js/alert-ui.js
+          node tests/test_smart_alert.cjs
           node --check js/map-core.js
           node --check js/map-ui.js
           node tests/test_smart_map.cjs
