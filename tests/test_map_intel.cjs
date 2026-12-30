@@ -4,7 +4,7 @@ const ys=C.windowMonths(C.shift(C.current(),-1),6),manifest={schema:2,months:ys.
 const mr=enc(manifest),ms=sha(mr),cs='a'.repeat(64),commit='b'.repeat(40),months=manifest.months.map(x=>[x.month,x.source,true,true,x.hash]);
 const vals=ys.map((ym,i)=>{const a=i<3?[10,100,12,50]:[20,105,8,45];return [ym,'stable',a,[0,null,0,null],a,[0,null,0,null]]});
 const market=enc({schema:1,manifestSha:ms,catalogSha:cs,bands:C.bands,months,regions:[['','',vals],['서울특별시','',vals],['서울특별시','중랑구',vals]]});
-const marker=enc({schema:1,state:'artifact-verified',version:'3.0',files:{'manifest.json':{sha256:ms},'apt-index/catalog.json':{sha256:cs},'apt-index/market.json':{sha256:sha(market),bytes:market.length}}});
+const marker=enc({schema:1,state:'artifact-verified',version:'3.1',files:{'manifest.json':{sha256:ms},'apt-index/catalog.json':{sha256:cs},'apt-index/market.json':{sha256:sha(market),bytes:market.length}}});
 const release=enc({kind:'realdash-index',schema:1,commit,manifestSha:ms,catalogSha:cs,marketSha:sha(market)});
 const load=(mode)=>M.createMarketLoader(C,{cryptoProvider:crypto.webcrypto,fetcher:async url=>{const k=url.split('?')[0],raw=k.endsWith('/manifest.json')?mr:k.endsWith('/deploy_status.json')?marker:k.endsWith('/release.json')?release:k.endsWith('/market.json')?k.startsWith('https://')?(mode==='corrupt'?Buffer.from('bad'):market):mode==='pages'?market:null:null;return {ok:!!raw,status:raw?200:404,arrayBuffer:async()=>raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength)}}});
 (async()=>{
