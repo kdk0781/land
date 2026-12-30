@@ -257,3 +257,126 @@ html[data-suite=map] *{box-sizing:border-box}html[data-suite=map] [hidden]{displ
 @media (prefers-reduced-motion:reduce) {
   html[data-suite] :is(.rd-suite-nav a,.rd-suite-actions button,.card,.rd-btn) {transition:none!important}
 }
+
+/* v3.2 SMART UX — navigation, summaries, loading placeholders and table cards.
+   Screen-only layout; existing report print styles and data presentation are preserved. */
+.rd-mobile-nav,.rd-query-jump,.rd-status-toggle,.rd-skeleton,.rd-table-tools{display:none}
+@media screen {
+  html[data-suite][data-rd-ui="3.2"] {
+    --rd-mobile-nav-height:66px;
+    --rd-skeleton-fill:var(--rd-raised);
+  }
+  /* Preserve full status in the live region and on expansion. */
+  html[data-suite] .rd-status-collapsed {
+    position:absolute!important;width:1px!important;height:1px!important;
+    margin:0!important;padding:0!important;border:0!important;
+    overflow:hidden!important;clip-path:inset(50%)!important;white-space:nowrap!important;
+  }
+  html[data-suite] .rd-status-toggle:not([hidden]) {
+    display:flex;align-items:center;justify-content:space-between;gap:12px;
+    width:100%;min-width:0;min-height:40px;margin:0 0 12px;padding:10px 13px;
+    background:var(--rd-surface);border:1px solid var(--rd-line);border-radius:10px;
+    color:var(--rd-muted);font:inherit;font-size:12px;text-align:left;line-height:1.55;
+    cursor:pointer;box-shadow:none;
+  }
+  html[data-suite] .rd-status-toggle[aria-expanded=true] {justify-content:flex-end}
+  html[data-suite] .rd-status-preview {min-width:0;overflow-wrap:anywhere;flex:1;font-weight:500}
+  html[data-suite] .rd-status-label {flex:none;color:var(--rd-accent);font-weight:700}
+  html[data-suite] .rd-status-label::after {content:' ＋'}
+  html[data-suite] .rd-status-toggle[aria-expanded=true] .rd-status-label::after {content:' −'}
+  html[data-suite=realdash] .app-header .rd-status-toggle {min-height:32px;padding:5px 9px;margin:0 0 5px}
+  html[data-suite] .rd-status-toggle:hover {border-color:var(--rd-accent)}
+
+  /* Real data controls remain as-is; placeholders appear only during loading. */
+  html[data-suite] .rd-skeleton:not([hidden]) {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0 18px;width:100%;min-width:0}
+  html[data-suite] .rd-skeleton-card {display:grid;gap:12px;padding:16px;min-width:0;border:1px solid var(--rd-line);border-radius:12px;background:var(--rd-surface)}
+  html[data-suite] .rd-skeleton-line {display:block;position:relative;height:12px;border-radius:6px;background:var(--rd-skeleton-fill,var(--rd-raised));overflow:hidden}
+  html[data-suite] .rd-skeleton-line.short {width:58%}
+  html[data-suite] .rd-skeleton-line.value {width:78%;height:23px}
+  html[data-suite] .rd-skeleton-line.long {width:92%}
+  html[data-suite] .rd-skeleton-line::after {content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,var(--rd-surface),transparent);opacity:.65;transform:translateX(-100%);animation:rd-skeleton-sweep 1.5s ease-in-out infinite}
+  @keyframes rd-skeleton-sweep {to{transform:translateX(100%)}}
+  html[data-suite] #loader .rd-skeleton {width:min(600px,calc(100% - 40px));max-width:100%;margin:8px 0}
+  html[data-suite] .rd-skeleton[hidden],html[data-suite] .rd-status-toggle[hidden] {display:none!important}
+
+  /* Per-table format switch: no copied or synthetic transaction rows. */
+  html[data-suite] .rd-table-shell {width:100%;min-width:0;overflow-x:auto;overscroll-behavior-x:contain}
+  html[data-suite] .rd-table-tools {display:flex;align-items:center;justify-content:flex-end;gap:5px;position:sticky;left:0;width:100%;max-width:100%;padding:5px 0 10px;background:var(--rd-surface);min-width:0}
+  html[data-suite] .rd-table-label {font-size:12px;color:var(--rd-muted);margin-right:4px}
+  html[data-suite] .rd-table-tools button {color:var(--rd-muted);background:var(--rd-raised);border:1px solid var(--rd-line);border-radius:8px;padding:7px 13px;min-height:36px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+  html[data-suite] .rd-table-tools button[aria-pressed=true] {color:var(--rd-accent);border-color:var(--rd-accent);background:var(--rd-accent-wash)}
+  html[data-suite] .rd-card-table {overflow-x:visible;min-width:0}
+  html[data-suite] .rd-card-table > table {display:block;width:100%!important;min-width:0!important;max-width:100%;border-collapse:separate;white-space:normal!important}
+  html[data-suite] .rd-card-table > table > thead {position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip-path:inset(50%)!important}
+  html[data-suite] .rd-card-table > table > tbody {display:grid;gap:10px;min-width:0;width:100%}
+  html[data-suite] .rd-card-table > table > tbody > tr {display:block;min-width:0;width:100%;border:1px solid var(--rd-line);border-radius:12px;padding:12px;background:var(--rd-surface)}
+  html[data-suite] .rd-card-table > table > tbody > tr.rd-card-row {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:0 12px}
+  html[data-suite] .rd-card-table > table > tbody > tr > :is(td,th) {display:block;min-width:0;max-width:100%;width:auto!important;text-align:left!important;padding:7px 0!important;border:0!important;white-space:normal!important;overflow-wrap:anywhere;line-height:1.5;background:transparent!important}
+  html[data-suite] .rd-card-table > table > tbody > tr.rd-card-row > :first-child {grid-column:1/-1;border-bottom:1px solid var(--rd-line)!important;padding-bottom:9px!important;margin-bottom:3px;font-weight:750;font-size:15px}
+  html[data-suite] .rd-card-table > table > tbody > tr.rd-card-row > :is(td,th)::before {content:attr(data-rd-label);display:block;font-size:11px;font-weight:600;color:var(--rd-muted);line-height:1.4;margin-bottom:3px}
+  html[data-suite] .rd-card-table > table > tbody > tr > :is(td,th) :is(button,a) {max-width:100%;white-space:normal;overflow-wrap:anywhere}
+  html[data-suite] .rd-card-table > table > tbody > tr > :is(td,th) button {min-height:36px}
+
+  /* Avoid magnetic layout changes as the sticky header shrinks; keep the
+     full original query UI at the top and provide an explicit jump. */
+  html[data-suite] .rd-suite-header,html[data-suite=realdash] .app-header {overflow-anchor:none}
+  html[data-suite=realdash][data-rd-ui="3.2"] :is(.stats-wrap,.filter-wrap) {position:relative;top:auto}
+  html[data-suite].rd-header-compact .rd-suite-header .rd-suite-top {min-height:58px;padding-block:6px}
+  html[data-suite].rd-header-compact .rd-suite-header .rd-suite-mark {width:34px;height:34px}
+  html[data-suite=realdash].rd-header-compact .header-inner {padding-bottom:0}
+  html[data-suite=realdash].rd-header-compact .rd-suite-top {min-height:58px;padding-block:6px}
+  html[data-suite=realdash].rd-header-compact .app-header :is(.tab-bar,.rd-status-toggle) {display:none!important}
+  html[data-suite=realdash].rd-header-compact .app-header :is(#data-status:not(.warn),#live-status) {position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip-path:inset(50%)!important;padding:0!important;margin:0!important}
+  html[data-suite=realdash].rd-header-compact .rd-query-jump {display:inline-flex;align-items:center;white-space:nowrap;font-size:12px;padding:7px 9px;min-height:40px}
+}
+@media screen and (max-width:760px) {
+  html[data-suite].rd-mobile-ready body {padding-bottom:calc(var(--rd-mobile-nav-height) + env(safe-area-inset-bottom,0px) + 12px)}
+  html[data-suite].rd-mobile-ready .rd-suite-nav {display:none}
+  html[data-suite].rd-mobile-ready .rd-suite-top {display:flex;align-items:center;justify-content:space-between;flex-wrap:nowrap;gap:8px}
+  html[data-suite].rd-mobile-ready .rd-suite-actions {flex-wrap:wrap;justify-content:flex-end;max-width:55%}
+  html[data-suite] .rd-mobile-nav {
+    display:block;position:fixed;z-index:49;inset:auto 0 0;
+    background:var(--rd-surface);border-top:1px solid var(--rd-line);
+    padding:4px max(8px,env(safe-area-inset-right,0px)) calc(4px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px));
+    box-shadow:0 -4px 18px #10182812;
+  }
+  html[data-suite] .rd-mobile-row {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));max-width:680px;gap:4px;margin:auto}
+  html[data-suite] .rd-mobile-nav .rd-mobile-link {
+    display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4px;
+    padding:6px 3px;min-height:56px;min-width:0;border:1px solid transparent;border-radius:10px;
+    background:transparent;color:var(--rd-muted);font:inherit;font-size:11px;font-weight:700;line-height:1.2;text-decoration:none;white-space:normal;text-align:center;cursor:pointer;
+  }
+  html[data-suite] .rd-mobile-link svg {width:22px;height:22px;flex:none}
+  html[data-suite] .rd-mobile-link.is-current {color:var(--rd-accent);background:var(--rd-accent-wash)}
+  html[data-suite] .rd-mobile-more {
+    position:absolute;right:12px;bottom:calc(var(--rd-mobile-nav-height) + env(safe-area-inset-bottom,0px) + 6px);
+    width:min(270px,calc(100% - 24px));display:grid;gap:5px;padding:9px;border:1px solid var(--rd-line);
+    border-radius:14px;background:var(--rd-surface);box-shadow:0 6px 24px #10182826;
+  }
+  html[data-suite] .rd-mobile-more .rd-mobile-link {flex-direction:row;justify-content:flex-start;padding:10px 12px;font-size:13px;gap:10px;min-height:44px;text-align:left}
+  html[data-suite] .rd-mobile-more[hidden] {display:none!important}
+  html[data-suite].rd-mobile-ready :is(#scroll-top-btn,.toast) {bottom:calc(var(--rd-mobile-nav-height) + env(safe-area-inset-bottom,0px) + 12px)}
+  html[data-suite] body:has(.modal-overlay.open,dialog[open]) .rd-mobile-nav {visibility:hidden}
+  html[data-suite] .rd-card-table > table > tbody > tr.rd-card-row {grid-template-columns:repeat(2,minmax(0,1fr))}
+  html[data-suite] .rd-table-tools button {min-height:42px}
+  html[data-suite] .rd-status-toggle:not([hidden]) {font-size:12px;min-height:44px}
+  html[data-suite] .rd-skeleton:not([hidden]) {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  html[data-suite] .rd-skeleton-card:last-child {display:none}
+}
+@media screen and (max-width:350px) {
+  html[data-suite].rd-mobile-ready .rd-suite-name {font-size:15px}
+  html[data-suite] .rd-mobile-nav .rd-mobile-link {font-size:10px}
+  html[data-suite] .rd-card-table > table > tbody > tr {padding:10px}
+  html[data-suite] .rd-card-table > table > tbody > tr.rd-card-row {gap:0 8px}
+}
+@media (prefers-reduced-motion:reduce) {
+  html[data-suite] .rd-skeleton-line::after {animation:none;display:none}
+}
+@media print {
+  html[data-suite] :is(.rd-mobile-nav,.rd-status-toggle,.rd-skeleton,.rd-table-tools,.rd-query-jump) {display:none!important}
+}
+
+@media screen and (max-width:420px) {
+  /* The long period options must fit rather than disappear behind the select arrow. */
+  html[data-suite=map] .map-filters:has(> label > #map-period) {grid-template-columns:minmax(0,1fr)}
+}
