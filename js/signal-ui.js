@@ -26,6 +26,9 @@ function health(){
  const a=manifest.collection,recovery=a?.recovery,extra=range.filter(m=>!entries.has(m)),sum=manifest.months.reduce((n,m)=>n+m.count,0);
  $('health-note').textContent=[a?'최근 실행 기록: '+(a.state==='ok'?'성공':a.state==='failed'?'실패':'부분 성공/미확인'): '최근 수집 기록 없음',extra.length?'누락 계약월 '+extra.map(S.monthLabel).join(', '):'월 파일 목록 연속',sum!==manifest.total?'공개 목록 거래 건수 불일치':'전체 공개 거래 기록 '+fmt(sum)+'건', recovery?'최근 실행 당시 자동 복구 잔여 매매 '+fmt(recovery.pendingTrade)+' / 전세 '+fmt(recovery.pendingRent)+' 지역별 월 수집 건':null,recovery?.months?.some(m=>m.awaitingPublication)?'수집 완료 후 검증/공개 대기 '+recovery.months.filter(m=>m.awaitingPublication).length+'개월':null,...freshnessText,...issues,refresh.length?'갱신 경고는 수집·검증 완료 월 집계에 포함하지 않습니다.':null,'수집 완료 지역 기준입니다. 아직 신고되지 않은 개별 거래는 포함되지 않을 수 있습니다.'].filter(Boolean).join(' · ');
  renderValidation();renderIntegrity();
+ const actual=manifest.months.filter(m=>m.coverage?.expected&&m.source==='molit'),target=manifest.integrity?.expected;
+ const own=k=>actual.reduce((sum,m)=>sum+(m.coverage[k]||0),0);
+ if(Number.isInteger(target)&&target>0){const panel=$('health-note');panel.textContent+=' · 보유 매매 '+fmt(own('available'))+'/'+fmt(target)+' · 보유 전세 '+fmt(own('rentAvailable'))+'/'+fmt(target)+' (기존 보존 포함, 최신 확인율과 구분)';}
  const invalid=counts.error||sum!==manifest.total||issues.length,unresolved=counts.warn;
  status(invalid?'데이터 정합성 확인 필요':unresolved?'누락·검증 대기 확인 필요':refresh.length?'전체 수집·검증 완료 · 최신 갱신 권장':'전체 수집·검증 완료',invalid?'error':unresolved||refresh.length?'warn':'good');
 }

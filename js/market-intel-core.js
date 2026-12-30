@@ -36,7 +36,7 @@ function period(rows,type){
  return {ok:true,count,value};
 }
 function compare(data,r,end,n,area){
- assert([1,3].includes(n)&&bands.includes(area)&&valid(end),'조회 조건 오류');
+ assert([1,3,6,12].includes(n)&&bands.includes(area)&&valid(end),'조회 조건 오류');
  const recent=windowMonths(end,n).map(ym=>sample(data,r,ym,area)),prior=windowMonths(shift(end,-n),n).map(ym=>sample(data,r,ym,area)),all=prior.concat(recent);
  function side(type){
   const a=period(recent,type),b=period(prior,type);

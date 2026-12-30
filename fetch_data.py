@@ -17,6 +17,13 @@ ENDPOINTS={'trade':'https://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRT
            'rent':'https://apis.data.go.kr/1613000/RTMSDataSvcAptRent/getRTMSDataSvcAptRent'}
 WORKERS=5; PAGE_SIZE=1000
 RECOVERY_ROUNDS=3
+FAST_INITIAL_BUDGET=350
+FAST_REPAIR_RESERVE=100
+def fast_reserve_limit():
+    raw=os.environ.get("REALDASH_FAST_REPAIR_RESERVE","").strip()
+    if not raw:return FAST_REPAIR_RESERVE
+    try:return max(0,min(FAST_REPAIR_RESERVE,int(raw)))
+    except ValueError:return FAST_REPAIR_RESERVE
 RECOVERY_START=202504
 BUDGET={'trade':1000,'rent':1300}
 DEADLINE=float('inf')
@@ -472,6 +479,23 @@ def choose_months(current,start,end,mode,cursor=None):
         return [ym for ym in candidates if cursor and ym>cursor]+[ym for ym in candidates if not cursor or ym<=cursor]
     return [current,previous(current)]
 
+def fast_repair_reserve(result,mode,round_no):
+    """One bounded reserve in the same run, only for explicitly pending sales.
+    Never bypass provider auth/quota blocks, a timeout, or a missing snapshot.
+    """
+    if mode!='fast' or round_no!=1 or not result.get('saved'):
+        return False
+    coverage=result.get('coverage',{})
+    if not coverage.get('pendingTrade') and not result.get('integrity',{}).get('pendingTrade'):
+        return False
+    reserve_limit=fast_reserve_limit()
+    if not reserve_limit:return False
+    with LOCK:
+        if 'trade' in BLOCKED or time.monotonic()>=DEADLINE:
+            return False
+        BUDGET['trade']=max(BUDGET['trade'],FAST_INITIAL_BUDGET+reserve_limit)
+    return True
+
 def main():
     global DEADLINE
     DEADLINE=time.monotonic()+45*60
@@ -480,7 +504,7 @@ def main():
     a=p.parse_args();key=os.getenv('MOLIT_SERVICE_KEY','').strip();status={'attemptedAt':stamp(),'mode':a.mode,'results':[]}
     try: status['recoveryCursor']=json.loads((ROOT/'collection_status.json').read_text(encoding='utf-8')).get('recoveryCursor')
     except (OSError,ValueError):status['recoveryCursor']=None
-    BUDGET.update(trade=350 if a.mode=='fast' else 1000,rent=0 if a.mode=='fast' else 1300)
+    BUDGET.update(trade=FAST_INITIAL_BUDGET if a.mode=='fast' else 1000,rent=0 if a.mode=='fast' else 1300)
     if not key:
         status.update(state='failed',message='MOLIT_SERVICE_KEY 미설정',calls=CALLS)
         write_json(ROOT/'collection_status.json',status);return 1
@@ -510,7 +534,11 @@ def main():
             status['results'].append(res)
             if repair and round_no==1:status['recoveryCursor']=ym
             cov=res.get('coverage',{})
-            if (cov.get('failed',0) and can_call('trade')) or (a.mode!='fast' and cov.get('rentFailed',0) and can_call('rent')):
+            if fast_repair_reserve(res,a.mode,round_no):
+                status['fastRepairReserve']=fast_reserve_limit()
+                print(f'FAST 자동 복구: 잔여 매매만 추가 요청 (실행 최대 {BUDGET["trade"]}회, 공급자 제한 준수)',flush=True)
+            audit=res.get('integrity',{})
+            if ((cov.get('failed',0) or audit.get('pendingTrade')) and can_call('trade')) or (a.mode!='fast' and (cov.get('rentFailed',0) or audit.get('pendingRent')) and can_call('rent')):
                 next_plan.append((ym,True))
         if status.get('message'):break
         plan=next_plan

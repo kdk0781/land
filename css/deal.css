@@ -1,0 +1,22 @@
+/* Shared v3.3 layout, inherits RealDash palette and typography. */
+.deal-section{display:grid;gap:14px;min-width:0;margin-top:20px;padding-top:18px;border-top:1px solid var(--rd-line)}
+.deal-section h3,.deal-section h4,.deal-result h4{margin:0;color:var(--rd-text);line-height:1.5}
+.deal-result{display:grid;gap:10px;min-width:0}
+.deal-result h4:not(:first-child){margin-top:10px}
+.deal-note{margin:0;color:var(--rd-muted);font-size:.83rem;line-height:1.65;overflow-wrap:anywhere}
+.deal-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:end;min-width:0}
+.deal-controls label{display:grid;gap:6px;min-width:0;font-size:.83rem;font-weight:600}
+.deal-controls input,.deal-controls select{width:100%;min-width:0;min-height:42px;font:inherit;background:var(--rd-surface);color:var(--rd-text);border:1px solid var(--rd-line-strong,var(--rd-line));border-radius:9px;padding:8px}
+.deal-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.deal-kpi{display:grid;gap:6px;align-content:start;min-width:0;border:1px solid var(--rd-line);border-radius:12px;background:var(--rd-raised);padding:12px;overflow-wrap:anywhere}
+.deal-kpi small,.deal-kpi span{font-size:.77rem;color:var(--rd-muted);line-height:1.5}
+.deal-kpi strong{font-size:clamp(.95rem,1.8vw,1.2rem);line-height:1.4;font-variant-numeric:tabular-nums}
+.deal-track{display:flex;justify-content:space-between;gap:4px;padding-top:8px;border-top:5px solid var(--rd-accent);border-radius:3px;font-size:.76rem;color:var(--rd-muted)}
+.deal-filter-results{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:8px;max-height:440px;overflow:auto}
+.deal-filter-results button{text-align:left;display:grid;gap:5px;white-space:normal;overflow-wrap:anywhere}
+.deal-map-actions{display:flex;flex-wrap:wrap;gap:8px}
+@media(max-width:650px){.deal-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.deal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.deal-kpi{padding:10px}.deal-section{margin-top:16px;padding-top:14px}}
+@media(max-width:370px){.deal-controls,.deal-grid{grid-template-columns:1fr}}
+@media print{.mi-report .deal-grid{grid-template-columns:repeat(3,1fr)}.mi-report .deal-kpi{break-inside:avoid;color:#111;background:#fff;border-color:#bbb}.mi-report .deal-note,.mi-report .deal-kpi small,.mi-report .deal-kpi span{color:#444}.mi-report .deal-result h4{break-after:avoid;color:#111}}
+/* Detail action groups must wrap after data is selected, even at 320px. */
+@media(max-width:720px){html[data-suite=apt] .ai-sectionhead .ai-actions,html[data-suite=map] .map-heading .map-links{width:100%;max-width:100%;min-width:0;flex:0 1 100%;flex-wrap:wrap;justify-content:flex-start}html[data-suite] :is(.ai-actions,.map-links)>:is(button,a){max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}}

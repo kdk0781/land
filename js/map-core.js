@@ -27,8 +27,8 @@ function world(lat,lon){let r=lat*Math.PI/180,k=256*2**z;return [(lon+180)/360*k
 const center=world(36,127.75),left=center[0]-W/2,top=center[1]-H/2;
 function position(p){const [x,y]=world(p[1],p[2]);return [(x-left)/W*100,(y-top)/H*100]}
 function tiles(){let a=[];for(let x=Math.floor(left/256);x*256<left+W;x++)for(let y=Math.floor(top/256);y*256<top+H;y++)a.push({z,x,y,left:(x*256-left)/W*100,top:(y*256-top)/H*100,width:256/W*100,height:256/H*100});return a}
-function metric(c,k){const side=k.startsWith('rent')?c.rent:c.trade;return {value:side.ok?(k.endsWith('Volume')?side.volume:side.price):null,reason:side.ok?'':side.reason,side}}
-function tone(v,k){const t=k.endsWith('Volume')?10:2;if(!Number.isFinite(v))return 'pending';return v>=t?'up':v<=-t?'down':'flat'}
+function metric(c,k){if(k==='rentRatio'){const a=c.trade,b=c.rent;return {value:a.ok&&b.ok&&a.a.value>0?b.a.value/a.a.value*100:null,reason:a.ok?b.reason||'':a.reason||'',side:a}}const side=k.startsWith('rent')?c.rent:c.trade;return {value:side.ok?(k.endsWith('Volume')?side.volume:side.price):null,reason:side.ok?'':side.reason,side}}
+function tone(v,k){if(k==='rentRatio')return !Number.isFinite(v)?'pending':v>=80?'up':v<60?'down':'flat';const t=k.endsWith('Volume')?10:2;if(!Number.isFinite(v))return 'pending';return v>=t?'up':v<=-t?'down':'flat'}
 function chooseArea(areas){return areas.reduce((a,b)=>Math.abs(a-84.95)<=Math.abs(b-84.95)?a:b)}
 function searchLink(e){return 'https://map.kakao.com/?q='+encodeURIComponent([e.sido,e.gu,e.dong,e.address,e.name].filter(Boolean).join(' '))}
 function aptLink(e,area,from,to){return 'apt.html?'+new URLSearchParams({id:e.id,area,from,to}).toString()}

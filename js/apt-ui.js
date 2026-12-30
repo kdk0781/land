@@ -83,7 +83,7 @@ function renderDetail(){
  $('my-save').setAttribute('aria-pressed',String(saved));
  const u=new URL('my.html',location.href);u.search=new URLSearchParams({id:primary.id,area}).toString();$('my-open').href=u.href;
  } 
- $('add-primary').textContent=comparison.has(primary.id)?'비교 제외':'비교 담기';historyLimit=50;renderHistory();draw();renderRelated();renderComparison();
+ $('add-primary').textContent=comparison.has(primary.id)?'비교 제외':'비교 담기';historyLimit=50;renderHistory();draw();renderRelated();renderComparison();globalThis.DealUI?.mount($('apt-deal'),{detail,area:Number($('area').value),catalog,end,known:!!primary.address,key:primary.id+':'+$('area').value});
 }
 async function select(id,scroll=false,wanted){
  const e=byId.get(id);if(!e)return;const ticket=++selection;primary=e;detail=null;result=null;$('detail').hidden=true;$('empty-detail').hidden=false;$('empty-detail').replaceChildren(el('h2',e.name),el('p','단지 거래 자료를 불러오는 중입니다.'));renderSearch();
