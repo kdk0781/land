@@ -33,6 +33,7 @@ REQUIRED = (
     'js/map.html', 'js/map-core.js', 'js/map-ui.js', 'css/map-intel.css',
     'js/smart-map-core.js', 'js/smart-map-ui.js', 'js/smart-map-config.js', 'css/smart-map.css',
     'js/deal-core.js', 'js/deal-ui.js', 'css/deal.css',
+    'js/alert-core.js', 'js/alert-ui.js', 'css/alert.css',
 )
 ICONS = ('ico/favicon.ico', 'ico/favicon-32.png', 'ico/apple-touch-icon.png')
 HEX = re.compile(r'[0-9a-f]{64}')

@@ -1,0 +1,25 @@
+/* SMART ALERT uses the existing RealDash palette and responsive layout. */
+.alert-overview{display:grid;gap:12px;border:1px solid var(--rd-line);border-radius:var(--rd-radius,14px);background:var(--rd-surface);padding:16px;min-width:0}
+.alert-overview h2{font-size:clamp(19px,2vw,24px);margin:0}
+.alert-toolbar{display:flex;flex-wrap:wrap;align-items:end;gap:8px;min-width:0}
+.alert-toolbar label{flex:1 1 140px;min-width:0;display:grid;gap:5px}
+.alert-toolbar .alert-check{display:flex;align-items:center;gap:6px;flex:0 1 auto;min-height:42px}
+.alert-toolbar input[type=checkbox],.alert-check input[type=checkbox]{width:18px;min-width:18px;height:18px;min-height:18px;margin:0;accent-color:var(--rd-accent);flex:0 0 auto}
+.alert-toolbar select,.alert-rule-grid input:not([type=checkbox]),.alert-rule-grid select{width:100%;min-width:0}
+.alert-toolbar button{min-height:42px;white-space:normal}
+.alert-settings{min-width:0;border:1px solid var(--rd-line);border-radius:10px;padding:10px;background:var(--rd-surface)}
+.alert-settings summary{cursor:pointer;font-weight:700;padding:5px 0;line-height:1.45}
+.alert-rule-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.alert-rule-grid .alert-check{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;min-height:42px;min-width:0}
+.alert-check span{line-height:1.4;overflow-wrap:anywhere}
+.alert-rule-grid .alert-field{display:grid;gap:5px;min-width:0;align-content:start;font-size:13px}
+.alert-settings>button{margin-top:10px;min-height:42px;width:100%}
+.alert-event-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.alert-type{font-size:12px;font-weight:700;padding:4px 8px;border-radius:7px;background:var(--rd-accent-wash);color:var(--rd-accent)}
+.alert-read{font-size:12px;color:var(--rd-muted)}
+.alert-new{border-color:var(--rd-accent);border-left-width:3px}
+.alert-new .alert-read{font-weight:700;color:var(--rd-accent)}
+#smart-alert-inbox{scroll-margin-top:95px}
+@media(max-width:480px){.alert-overview{padding:12px}.alert-rule-grid{gap:8px}.alert-toolbar>*{max-width:100%}}
+@media(max-width:350px){.alert-rule-grid{grid-template-columns:1fr}}
+@media print{.alert-overview,.alert-settings{display:none!important}}
