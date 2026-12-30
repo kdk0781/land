@@ -27,3 +27,233 @@ html[data-suite=map] *{box-sizing:border-box}html[data-suite=map] [hidden]{displ
 .map-apt-layout{display:grid;grid-template-columns:minmax(245px,.8fr) minmax(0,2fr);gap:18px;margin-top:15px}.map-detail{min-width:0;border-left:1px solid var(--rd-line);padding-left:18px}.map-results{display:grid;gap:7px;max-height:540px;overflow:auto;padding:3px;margin:8px 0}.map-main .map-result{text-align:left;background:var(--rd-surface);display:flex;flex-direction:column;gap:3px}.map-result small{color:var(--rd-muted);font-weight:400}.map-links{display:flex;gap:6px;flex-wrap:wrap}.map-button{color:var(--rd-accent);font-size:12px}.map-table-wrap{overflow:auto;max-height:440px;margin:12px 0}.map-table-wrap table{border-collapse:collapse;width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}.map-table-wrap th,.map-table-wrap td{padding:10px;border-bottom:1px solid var(--rd-line);text-align:right}.map-table-wrap th{position:sticky;top:0;background:var(--rd-raised);color:var(--rd-muted);font-size:12px}.map-table-wrap td:first-child,.map-table-wrap th:first-child{text-align:left}
 @media(max-width:760px){.map-main{padding:17px 12px 30px}.map-panel{padding:14px}.map-split,.map-apt-layout{grid-template-columns:1fr}.map-detail{border-left:0;border-top:1px solid var(--rd-line);padding:14px 0 0}.map-region-list{max-height:330px}.map-results{max-height:320px}.map-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.map-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.map-visual{max-width:560px;width:100%;margin:auto}.map-main .map-marker{padding:4px;min-width:40px;min-height:36px}}
 @media(max-width:360px){.map-main .map-marker{font-size:10px;min-width:34px;min-height:32px}.map-marker strong{font-size:10px}.map-kpi{padding:10px}}
+
+/* v3.1.1 UI/UX REFINEMENT — screen-only polish, shared across every service.
+   Existing layout IDs, data colors, map coordinates and print layouts remain intact. */
+@media screen {
+  :root[data-suite] {
+    --rd-page-pad:clamp(16px,2.4vw,32px);
+    --rd-panel-pad:24px;
+    --rd-section-gap:24px;
+    --rd-card-gap:16px;
+    --rd-control-height:44px;
+  }
+  html[data-suite] body {line-height:1.6;letter-spacing:-.015em}
+  html[data-suite] .rd-suite-top {gap:16px;padding:14px var(--rd-page-pad);min-height:76px}
+  html[data-suite=realdash] .header-inner {padding:0 var(--rd-page-pad) 10px}
+  html[data-suite=realdash] .rd-suite-top {padding:12px 0;min-height:72px}
+  html[data-suite] .rd-suite-brand {gap:10px;min-width:0}
+  html[data-suite] .rd-suite-name {font-size:20px;line-height:1.25}
+  html[data-suite] .rd-suite-nav {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;align-items:stretch;min-width:0}
+  html[data-suite] .rd-suite-nav a {display:flex;align-items:center;justify-content:center;min-height:44px;min-width:0;padding:8px 5px;white-space:normal;line-height:1.35;font-size:12px;word-break:keep-all}
+  html[data-suite] .rd-suite-actions {gap:8px;min-width:0}
+  html[data-suite] .rd-suite-actions button {min-height:44px}
+  html[data-suite] .rd-suite-actions .rd-suite-icon {width:44px;height:44px}
+  html[data-suite] .rd-suite-actions .rd-suite-action {height:auto;min-height:44px}
+  html[data-suite] .rd-suite-actions .data-count {display:inline-block;white-space:normal;text-align:center;line-height:1.35}
+  html[data-suite] :is(.main-wrap,.ai-main,.map-main),html[data-suite=signal] main,html[data-suite=lab] main {width:100%;max-width:var(--rd-max);margin-inline:auto;padding:28px var(--rd-page-pad) 48px;min-width:0}
+  html[data-suite=realdash] .main-wrap {padding-top:22px}
+  html[data-suite] :is(.intro,.page-head,.ai-pagehead,.map-main>.map-heading) {margin:0 0 var(--rd-section-gap);gap:12px}
+  html[data-suite] :is(.intro,.page-head,.ai-pagehead,.map-heading) h1 {font-size:clamp(26px,3vw,36px);line-height:1.25;letter-spacing:-.04em;margin:0}
+  html[data-suite] :is(.intro,.page-head,.ai-pagehead,.map-heading) p {font-size:14px;line-height:1.65;margin:7px 0 0;overflow-wrap:anywhere}
+  html[data-suite] :is(.panel,.ai-panel,.map-panel) {padding:var(--rd-panel-pad);min-width:0;margin-bottom:var(--rd-section-gap)}
+  html[data-suite] .map-panel {margin-top:var(--rd-section-gap)}
+  html[data-suite] :is(.section-head,.ai-sectionhead,.map-heading,.mi-head,.mi-subhead) {gap:10px 16px;min-width:0;flex-wrap:wrap}
+  html[data-suite] :is(.section-head,.ai-sectionhead,.map-heading,.mi-head) h2 {font-size:clamp(19px,2vw,23px);line-height:1.35;letter-spacing:-.025em;margin:0}
+  html[data-suite] :is(.panel,.ai-panel,.map-panel) h3 {line-height:1.45;letter-spacing:-.02em}
+  html[data-suite] :is(.section-head,.ai-sectionhead,.map-heading,.mi-head) + :is(.filters,.metrics,.kpis,.ai-kpis,.map-kpis,.map-filters,.mi-list,.region-tools,.rd-audit,.table-wrap,.scroll) {margin-top:16px}
+  html[data-suite] :is(.panel,.ai-panel,.map-panel) :is(h2,h3)+p {margin-top:7px;line-height:1.65}
+  html[data-suite] :is(.muted,.ai-muted,.map-note,.note,.rd-audit-meta) {line-height:1.65;overflow-wrap:anywhere}
+  html[data-suite] :is(.metrics,.kpis,.ai-kpis,.map-kpis,.mi-summary,.rd-audit,.chart-grid,.unit-grid,.compare-grid) {gap:var(--rd-card-gap);min-width:0}
+  html[data-suite] :is(.metric,.kpi,.ai-kpi,.map-kpi,.rd-audit-card,.mi-card) {min-width:0;padding:16px;overflow-wrap:anywhere}
+  html[data-suite] :is(.metric,.kpi,.ai-kpi,.map-kpi,.rd-audit-card,.mi-card) :is(strong,b) {line-height:1.35}
+  html[data-suite] :is(.metric,.kpi,.ai-kpi,.map-kpi,.rd-audit-card) small {line-height:1.5}
+  html[data-suite] :is(.filters,.ai-filter,.map-filters,.mi-filters,.mi-report-fields) {gap:12px;min-width:0}
+  html[data-suite] :is(.filters,.ai-filter,.map-filters,.mi-filters,.mi-report-fields) > * {min-width:0}
+  html[data-suite] :is(.filters,.ai-filter,.map-filters,.mi-filters,.mi-report-fields) label {line-height:1.5}
+  html[data-suite] :is(.filters,.ai-filter,.map-filters,.mi-filters,.mi-report-fields) :is(input:not([type=checkbox]):not([type=radio]),select,button) {min-height:var(--rd-control-height);max-width:100%;font-size:14px}
+  html[data-suite] :is(.actions,.ai-actions,.map-links,.mi-actions,.report-actions) {gap:10px;flex-wrap:wrap}
+  html[data-suite] :is(.actions,.ai-actions,.map-links,.mi-actions,.report-actions) :is(button,a) {min-height:42px;line-height:1.4}
+  html[data-suite] :is(.scroll,.table-wrap,.ai-scroll,.map-table-wrap,.mi-scroll) {min-width:0;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
+  html[data-suite] :is(.scroll,.table-wrap,.ai-scroll,.map-table-wrap,.mi-scroll) :is(th,td) {padding:12px 10px;line-height:1.5}
+  html[data-suite] :is(.scroll,.table-wrap,.ai-scroll,.map-table-wrap,.mi-scroll) th {font-weight:700}
+  html[data-suite] .rd-common-footer {margin-top:36px;padding:26px var(--rd-panel-pad) 18px;line-height:1.65}
+  html[data-suite] .rd-footer-top {min-height:40px}
+  html[data-suite] .rd-footer-grid {gap:22px 28px}
+  html[data-suite] .rd-common-footer nav {display:flex;flex-direction:column;width:auto;order:0;align-items:flex-start;justify-content:flex-start;gap:7px;margin:0;padding:0;border:0}
+  html[data-suite] .rd-common-footer nav a {display:inline-flex;align-items:center;min-height:30px;padding:3px 0;text-align:left;line-height:1.45}
+  html[data-suite] .rd-footer-bottom {gap:12px;flex-wrap:wrap;margin-top:18px}
+  html[data-suite] [hidden] {display:none!important}
+
+  /* RealDash: give search, stats and trade cards their own breathing room. */
+  html[data-suite=realdash] :is(.stats-filter-inner,.filter-inner,.rd-quick-actions) {padding-inline:var(--rd-page-pad)}
+  html[data-suite=realdash] .stats-row {gap:12px;padding-block:10px}
+  html[data-suite=realdash] .stat-item {min-width:0;line-height:1.5}
+  html[data-suite=realdash] .stat-label {font-size:12px;white-space:normal;line-height:1.4;margin-bottom:4px}
+  html[data-suite=realdash] .stat-value {line-height:1.3}
+  html[data-suite=realdash] .date-filter-row {gap:12px;flex-wrap:wrap;padding-block:10px}
+  html[data-suite=realdash] .date-filter-group {gap:8px;min-width:0}
+  html[data-suite=realdash] .date-inputs {gap:7px;min-width:0}
+  html[data-suite=realdash] :is(.f-select,.f-input,.date-input) {min-height:44px;font-size:14px;max-width:100%}
+  html[data-suite=realdash] .filter-inner {gap:10px;padding-block:12px}
+  html[data-suite=realdash] .rd-quick-actions {gap:10px;padding-block:8px;flex-wrap:wrap}
+  html[data-suite=realdash] :is(.rd-btn,.tab-btn) {min-height:42px;line-height:1.4}
+  html[data-suite=realdash] .tab-bar {gap:8px;padding-block:8px;overscroll-behavior-x:contain}
+  html[data-suite=realdash] .tab-btn {flex-shrink:0}
+  html[data-suite=realdash] .insight-panel {gap:var(--rd-card-gap);margin-bottom:var(--rd-section-gap)}
+  html[data-suite=realdash] .insight-cell {min-width:0;padding:16px;overflow-wrap:anywhere}
+  html[data-suite=realdash] .card-grid {gap:var(--rd-card-gap)}
+  html[data-suite=realdash] .card {min-width:0;padding:18px}
+  html[data-suite=realdash] .badge-row {flex-wrap:wrap;gap:6px}
+  html[data-suite=realdash] .card-name {line-height:1.45;margin-bottom:7px;overflow-wrap:anywhere}
+  html[data-suite=realdash] .card-meta {font-size:13px;line-height:1.55;margin-bottom:10px;overflow-wrap:anywhere}
+  html[data-suite=realdash] .card-bottom {gap:10px;flex-wrap:wrap;padding-top:12px}
+  html[data-suite=realdash] .badge {font-size:11px;line-height:1.4}
+  html[data-suite=realdash] .badge-date {font-size:11px}
+  html[data-suite=realdash] .card-name {font-size:16px}
+  html[data-suite=realdash] .price-main {font-size:21px;line-height:1.35}
+  html[data-suite=realdash] .price-sub {font-size:12px;line-height:1.5;margin-top:4px}
+  html[data-suite=realdash] .loan-btn {min-height:40px}
+  html[data-suite=realdash] .rd-tools {gap:8px;flex-wrap:wrap}
+  html[data-suite=realdash] .date-label {font-size:12px}
+  html[data-suite=realdash] .modal-header {padding:18px 20px}
+  html[data-suite=realdash] .modal-body {padding:18px 20px;line-height:1.6}
+  html[data-suite=realdash] .modal-tabs {gap:8px;overflow-x:auto}
+  html[data-suite=realdash] .modal-tab {min-height:44px}
+  html[data-suite=realdash] .form-grid {gap:12px}
+  html[data-suite=realdash] .form-group {min-width:0}
+  html[data-suite=realdash] .form-label {line-height:1.5;margin-bottom:5px}
+  html[data-suite=realdash] .form-input {min-height:44px;max-width:100%}
+
+  /* LAND SIGNAL / DATA GUARD: preserve semantic status and heatmap color. */
+  html[data-suite=signal] .section-head {margin-bottom:14px}
+  html[data-suite=signal] .region-tools {gap:12px;margin:14px 0}
+  html[data-suite=signal] .region-toggle {gap:6px}
+  html[data-suite=signal] .region-toggle button {min-height:44px}
+  html[data-suite=signal] .region-grid {gap:10px}
+  html[data-suite=signal] .region-legend {gap:8px 14px;line-height:1.6;flex-wrap:wrap}
+  html[data-suite=signal] .region-info {margin-top:14px;line-height:1.65}
+  html[data-suite=signal] .validation-panel {margin-top:18px}
+  html[data-suite=signal] .rd-audit-card p {margin-top:7px}
+  html[data-suite=signal] .note {margin-block:14px;padding:12px 14px}
+  html[data-suite=signal] #data-guard {scroll-margin-top:94px}
+
+  /* MARKET LAB and MARKET INTELLIGENCE. */
+  html[data-suite=lab] .filter-foot {margin-top:15px;gap:12px;flex-wrap:wrap}
+  html[data-suite=lab] .chart-grid {margin-top:16px}
+  html[data-suite=lab] .unit-grid {margin-top:16px}
+  html[data-suite=lab] .plot {min-width:0;overflow-x:auto}
+  html[data-suite=lab] .plot-item {min-width:40px}
+  html[data-suite] #market-intelligence :is(.mi-cards,.mi-rank-controls,.mi-filters) {gap:14px}
+  html[data-suite] #market-intelligence .mi-brief {margin-block:16px;line-height:1.65}
+
+  /* APT INSIGHT / MY INSIGHT: search, comparison and report readability. */
+  html[data-suite=apt] .ai-layout {grid-template-columns:minmax(260px,320px) minmax(0,1fr);gap:var(--rd-section-gap);margin-bottom:var(--rd-section-gap)}
+  html[data-suite=apt] .ai-layout > .ai-panel {margin-bottom:0}
+  html[data-suite] .ai-search {min-width:0}
+  html[data-suite] .ai-results {margin-top:12px;overscroll-behavior:contain}
+  html[data-suite] .ai-result {padding:12px;gap:10px;line-height:1.5;min-width:0}
+  html[data-suite] .ai-add {min-height:44px;min-width:44px}
+  html[data-suite] .ai-status {padding:13px 16px;margin-bottom:18px;line-height:1.55;overflow-wrap:anywhere}
+  html[data-suite] .ai-sub {margin-top:var(--rd-section-gap);padding-top:16px}
+  html[data-suite] .ai-search-meta {line-height:1.6;margin:10px 0}
+  html[data-suite] .ai-compare-grid {gap:14px}
+  html[data-suite=my] .mi-main {gap:var(--rd-section-gap)}
+  html[data-suite=my] .mi-main > :is(.ai-panel,.ai-status,.ai-pagehead),html[data-suite=my] .mi-layout > .ai-panel {margin:0}
+  html[data-suite=my] .mi-layout {gap:var(--rd-section-gap)}
+  html[data-suite=my] .mi-search {gap:10px;min-width:0}
+  html[data-suite=my] .mi-search input {min-height:44px;min-width:0}
+  html[data-suite=my] .mi-list {gap:12px;margin-top:12px}
+  html[data-suite=my] .mi-item {padding:14px;line-height:1.55;gap:10px;min-width:0}
+  html[data-suite=my] .mi-report-fields {margin-block:16px}
+  html[data-suite=my] .mi-report-fields textarea {line-height:1.6;min-height:90px}
+
+  /* SMART MAP: spacing only, without changing geometry or marker placement. */
+  html[data-suite=map] .map-status {margin:0 0 18px;padding:14px 16px}
+  html[data-suite=map] :is(.map-split,.map-apt-layout) {gap:var(--rd-section-gap);min-width:0}
+  html[data-suite=map] .smart-toolbar {gap:10px;margin:12px 0;flex-wrap:wrap}
+  html[data-suite=map] .smart-toolbar :is(button,select) {min-height:44px}
+  html[data-suite=map] .map-controls {gap:8px;flex-wrap:wrap}
+  html[data-suite=map] .map-region-list,html[data-suite=map] .map-results {margin-top:12px;gap:8px;overscroll-behavior:contain}
+  html[data-suite=map] .map-detail {min-width:0;padding-left:20px}
+  html[data-suite=map] .map-note {margin:10px 0;line-height:1.65}
+  html[data-suite=map] .map-legend {gap:8px 12px;flex-wrap:wrap;line-height:1.6}
+  html[data-suite=map] .smart-local {padding:16px;margin-top:20px}
+  html[data-suite=map] .map-sub {margin-block:18px 12px}
+}
+@media screen and (max-width:1100px) {
+  html[data-suite] .rd-suite-top {flex-wrap:wrap;gap:12px}
+  html[data-suite] .rd-suite-nav {order:3;flex:0 0 100%;width:100%}
+  html[data-suite] .rd-suite-header {position:relative;top:auto}
+  html[data-suite=realdash] :is(.app-header,.stats-wrap,.filter-wrap) {position:relative;top:auto}
+  html[data-suite=signal] #data-guard {scroll-margin-top:20px}
+  html[data-suite=realdash] .insight-panel {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media screen and (max-width:900px) {
+  html[data-suite=apt] .ai-layout {grid-template-columns:minmax(0,1fr)}
+  html[data-suite] .ai-search {position:static;max-height:none}
+  html[data-suite=map] .map-detail {border-left:0;border-top:1px solid var(--rd-line);padding:18px 0 0}
+  html[data-suite=map] :is(.map-split,.map-apt-layout) {grid-template-columns:minmax(0,1fr)}
+}
+@media screen and (max-width:760px) {
+  :root[data-suite] {--rd-page-pad:16px;--rd-panel-pad:16px;--rd-section-gap:18px;--rd-card-gap:12px}
+  html[data-suite] .rd-suite-top {padding-block:12px;gap:10px}
+  html[data-suite] .rd-suite-name {font-size:18px}
+  html[data-suite] .rd-suite-nav {grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+  html[data-suite] .rd-suite-nav a {font-size:11px;padding:7px 4px;min-height:44px}
+  html[data-suite] .rd-suite-nav a:last-child {grid-column:span 2}
+  html[data-suite] :is(.main-wrap,.ai-main,.map-main),html[data-suite=signal] main,html[data-suite=lab] main {padding-top:22px;padding-bottom:32px}
+  html[data-suite] :is(.metric,.kpi,.ai-kpi,.map-kpi,.rd-audit-card,.mi-card) {padding:12px}
+  html[data-suite] :is(.scroll,.table-wrap,.ai-scroll,.map-table-wrap,.mi-scroll) :is(th,td) {padding:10px 8px;font-size:12px}
+  html[data-suite] .rd-common-footer {margin-top:26px;padding:20px 16px 16px}
+  html[data-suite] .rd-footer-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+  html[data-suite] .rd-footer-grid > :first-child {grid-column:1/-1}
+  html[data-suite=realdash] .stats-row {width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  html[data-suite=realdash] .stat-div {display:none}
+  html[data-suite=realdash] .stat-item {padding:9px 4px}
+  html[data-suite=realdash] .stat-value {font-size:16px}
+  html[data-suite=realdash] .date-filter-row,html[data-suite=realdash] .date-filter-group {width:100%;max-width:100%}
+  html[data-suite=realdash] .date-filter-group {flex-wrap:wrap}
+  html[data-suite=realdash] .date-inputs {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);width:100%}
+  html[data-suite=realdash] .date-input {min-width:0;width:100%;max-width:none}
+  html[data-suite=realdash] .filter-inner {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  html[data-suite=realdash] .filter-inner > * {min-width:0;width:100%}
+  html[data-suite=realdash] #search-input {grid-column:1/-1}
+  html[data-suite=realdash] .insight-panel {grid-template-columns:repeat(2,minmax(0,1fr))}
+  html[data-suite=realdash] .card-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  html[data-suite=realdash] .card {padding:15px}
+  html[data-suite=realdash] .modal-header,html[data-suite=realdash] .modal-body {padding:16px}
+  html[data-suite=my] .mi-layout {grid-template-columns:minmax(0,1fr)}
+  html[data-suite=map] .smart-local {padding:12px}
+}
+@media screen and (max-width:620px) {
+  html[data-suite=realdash] .card-grid {grid-template-columns:minmax(0,1fr)}
+  html[data-suite] :is(.mi-summary,.ai-kpis,.map-kpis) {grid-template-columns:repeat(2,minmax(0,1fr))}
+  html[data-suite] :is(.ai-compare-grid,.mi-report-fields) {grid-template-columns:minmax(0,1fr)}
+}
+@media screen and (max-width:420px) {
+  html[data-suite] .rd-suite-top {display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand controls" "nav nav"}
+  html[data-suite] .rd-suite-brand {grid-area:brand}
+  html[data-suite] .rd-suite-nav {grid-area:nav}
+  html[data-suite] .rd-suite-actions {grid-area:controls}
+  html[data-suite=realdash] .rd-suite-actions {flex-wrap:wrap;max-width:144px;gap:6px}
+  html[data-suite=realdash] .rd-suite-actions .data-count {flex:1 0 100%;font-size:11px;padding:3px 5px}
+  html[data-suite] .rd-suite-mark {width:35px;height:35px}
+  html[data-suite] .rd-suite-actions .rd-suite-icon {width:40px;height:40px;min-height:40px}
+  html[data-suite=realdash] .rd-suite-actions .rd-suite-action {font-size:12px;padding:6px 8px;min-height:40px}
+  html[data-suite=realdash] .stat-label {font-size:11px}
+  html[data-suite=signal] .region-tools {grid-template-columns:minmax(0,1fr)}
+  html[data-suite=signal] .region-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  html[data-suite] :is(.filters,.ai-filter,.map-filters,.mi-filters) :is(input:not([type=checkbox]):not([type=radio]),select),html[data-suite=realdash] :is(.f-input,.date-input,.form-input) {font-size:16px}
+}
+@media screen and (max-width:350px) {
+  :root[data-suite] {--rd-page-pad:12px;--rd-panel-pad:12px}
+  html[data-suite] .rd-suite-name {font-size:16px}
+  html[data-suite] .rd-suite-nav a {font-size:10px;overflow-wrap:anywhere}
+  html[data-suite] .rd-footer-grid {grid-template-columns:minmax(0,1fr)}
+  html[data-suite] :is(.rd-audit,.mi-summary,.ai-kpis,.map-kpis) {grid-template-columns:minmax(0,1fr)}
+  html[data-suite=signal] .region-grid {grid-template-columns:minmax(0,1fr)}
+}
+@media (prefers-reduced-motion:reduce) {
+  html[data-suite] :is(.rd-suite-nav a,.rd-suite-actions button,.card,.rd-btn) {transition:none!important}
+}
