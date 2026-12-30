@@ -11,7 +11,7 @@ const s=()=>$('map-sido').value,g=()=>$('map-gu').value,band=()=>$('map-band').v
 const regions=()=>market?[...market.data.map.values()]:[];
 function compare(r){return C.compare(market.data,r,C.closedEnd(market.data),n(),band())}
 function setRegion(sido='',gu=''){values('map-sido',sort([...regions().map(r=>r.sido),...entries.map(r=>r.sido)].filter(Boolean)),'전국',sido);syncGu(gu);limit=30;checkSelection();renderMarket();renderSearch()}
-function checkSelection(){if(selected&&((s()&&selected.sido!==s())||(g()&&selected.gu!==g()))){++ticket;selected=null;detail=null;$('map-detail').hidden=true;$('map-detail-status').textContent='선택 지역에서 단지를 다시 선택하세요.'}}
+function checkSelection(){if(selected&&((s()&&selected.sido!==s())||(g()&&selected.gu!==g()))){++ticket;globalThis.SmartMapUI?.reset();selected=null;detail=null;$('map-detail').hidden=true;$('map-detail-status').textContent='선택 지역에서 단지를 다시 선택하세요.'}}
 function syncGu(wanted=''){const q=s();values('map-gu',sort([...regions().filter(r=>r.sido===q).map(r=>r.gu),...entries.filter(r=>r.sido===q).map(r=>r.gu)].filter(Boolean)),'전체',wanted);$('map-gu').disabled=!q; }
 function kpi(host,title,value,desc='',tone=''){const card=el('div',null,'map-kpi');card.append(el('span',title),el('strong',value,tone?'map-text-'+tone:''),el('small',desc));host.append(card)}
 function regionButton(r,cmp,short=false){
@@ -21,6 +21,7 @@ function regionButton(r,cmp,short=false){
 }
 function renderMarket(){
  const markers=$('map-markers'),list=$('map-region-list'),kpis=$('map-market-kpis');markers.replaceChildren();list.replaceChildren();kpis.replaceChildren();
+ globalThis.SmartMapUI?.market({market,C,region:s(),gu:g(),key:key(),n:n(),band:band(),select:setRegion});
  if(!market){$('map-range').textContent='지역 시장 자료 확인 불가 · 자료 갱신 후 다시 시도하세요.';return}
  const rs=regions(),end=C.closedEnd(market.data),recent=C.windowMonths(end,n()),prior=C.windowMonths(C.shift(end,-n()),n()),label=a=>a.map(C.fmtMonth).filter((_,i)=>i===0||i===a.length-1).join(' ~ ');
  $('map-range').textContent=label(recent)+' vs '+label(prior);
@@ -54,7 +55,7 @@ function renderSearch(){
  if(!result.total)host.append(el('p','검색 결과가 없습니다. 지역 또는 검색어를 변경하세요.','map-note'));$('map-more').hidden=result.total<=limit;
 }
 async function pick(e){
- const current=++ticket;selected=e;detail=null;$('map-detail').hidden=true;$('map-detail-status').textContent=e.name+' 거래 자료 확인 중…';renderSearch();
+ const current=++ticket;globalThis.SmartMapUI?.reset();selected=e;detail=null;$('map-detail').hidden=true;$('map-detail-status').textContent=e.name+' 거래 자료 확인 중…';renderSearch();
  try{
   const path=catalog.buckets[A.bucket(e.id)];if(!cache.has(path)){const p=loader.detail(path,catalog);cache.set(path,p);p.catch(()=>{if(cache.get(path)===p)cache.delete(path)});while(cache.size>12)cache.delete(cache.keys().next().value)}
   const d=await cache.get(path);if(current!==ticket)return;detail=A.validateDetail(d.units[e.id]);
@@ -68,10 +69,11 @@ function renderDetail(){
  const scope=catalog.months.filter(m=>m[0]>=from&&m[0]<=to),partial=A.monthRange(from,to).length-scope.length+scope.filter(m=>!m[2]||!m[3]).length;
  $('map-detail-status').textContent=(partial?'전국 원본 검증·수집 대기 '+partial+'개월 포함':'선택 기간 전국 매매·전세 원본 검증 완료')+' · '+(loader.source(catalog)==='backup'?'독립 복구 경로':'Pages 공개 경로')+IndexRecovery.sanitizationText(catalog);
  host.replaceChildren();kpi(host,'최근 정상 매매가',money(r.latest),r.latestDate?String(r.latestDate).replace(/^(\d{4})(\d{2})(\d{2})$/,'$1-$2-$3'):'거래 없음');kpi(host,'최근 월평균 전세가',money(r.recentRent?.rent),r.recentRent?A.monthText(r.recentRent.ym)+' · '+r.recentRent.rentCount+'건':'계약 없음');kpi(host,'같은 달 전세가율',Number.isFinite(r.paired?.ratio)?r.paired.ratio.toFixed(1)+'%':'—',r.paired?A.monthText(r.paired.ym):'비교 가능 자료 없음');kpi(host,'매매·전세 차액',money(r.paired?.gap),r.paired?A.monthText(r.paired.ym):'비교 가능 자료 없음');kpi(host,'기간 매매 중위가',money(r.median),num(r.count)+'건');kpi(host,'기간 전세 계약',num(r.rentTotal)+'건','독립 전세 집계');
+ const snapshot=catalog;globalThis.SmartMapUI?.detail({entry:e,entries,area,from,to,getDetail:async peer=>A.validateDetail((await loader.detail(snapshot.buckets[A.bucket(peer.id)],snapshot)).units[peer.id])});
  const tbody=$('map-timeline');tbody.replaceChildren();for(const m of [...r.timeline].reverse()){const row=el('tr'),check=catalog.months.find(x=>x[0]===m.ym);for(const v of [A.monthText(m.ym),money(m.sale),num(m.tradeCount),money(m.rent),num(m.rentCount),(check?.[2]&&check?.[3]?'원본 확인':'확인 대기')+(m.ym>=C.current()?' · 잠정':'')])row.append(el('td',v));tbody.append(row)}
 }
 async function init(){
- const current=++run;++ticket;const oldS=s(),oldG=g();market=null;catalog=null;entries=[];byId.clear();cache.clear();selected=null;detail=null;$('map-refresh').disabled=true;$('map-status').textContent='시장 자료와 단지 목록 확인 중…';$('map-detail').hidden=true;$('map-detail-status').textContent='단지를 선택하세요.';renderMarket();renderSearch();
+ const current=++run;++ticket;globalThis.SmartMapUI?.reset();const oldS=s(),oldG=g();market=null;catalog=null;entries=[];byId.clear();cache.clear();selected=null;detail=null;$('map-refresh').disabled=true;$('map-status').textContent='시장 자료와 단지 목록 확인 중…';$('map-detail').hidden=true;$('map-detail-status').textContent='단지를 선택하세요.';renderMarket();renderSearch();
  const [m,c]=await Promise.allSettled([loadMarket(),loader.catalog()]);if(current!==run)return;
  let msgs=[];if(m.status==='fulfilled'){market=m.value;msgs.push(market.source+' · '+C.fmtMonth(market.data.ys[0])+' ~ '+C.fmtMonth(market.data.ys.at(-1))+' · 시장 원본 버전 일치')}else msgs.push('시장 분석 불가: '+m.reason.message);
  if(c.status==='fulfilled'){try{const next=c.value;if(market&&JSON.stringify(next.months)!==JSON.stringify(market.months))throw Error('시장 자료와 단지 목록 버전 불일치 · 자료 갱신 필요');entries=A.prepare(next);catalog=next;byId=new Map(entries.map(e=>[e.id,e]));msgs.push(num(catalog.total)+'개 단지 · '+(loader.source(catalog)==='backup'?'독립 복구 경로':'Pages 공개 경로')+IndexRecovery.sanitizationText(catalog))}catch(e){msgs.push('단지 분석 불가: '+e.message)}}else msgs.push('단지 분석 불가: '+c.reason.message);

@@ -42,7 +42,7 @@ function createMarketLoader(C,{fetcher=(...args)=>fetch(...args),cryptoProvider=
   async function accept(b,sha,cs,source){req(await hash(b)===sha,'시장 해시 불일치');const p=parse(b);req(p.manifestSha===ms&&p.catalogSha===cs,'시장 원본 불일치');return {data:C.prepare(p,m),months:p.months,source,manifestSha:ms,catalogSha:cs}}
   try{
    const mark=parse(await bytes('../deploy_status.json'+q)),r=mark.files?.[path],cs=mark.files?.['apt-index/catalog.json']?.sha256;
-   req(mark.schema===1&&mark.state==='artifact-verified'&&mark.version==='3.0'&&mark.files?.['manifest.json']?.sha256===ms&&re.test(r?.sha256)&&re.test(cs),'배포 식별 자료 불일치');
+   req(mark.schema===1&&mark.state==='artifact-verified'&&mark.version==='3.1'&&mark.files?.['manifest.json']?.sha256===ms&&re.test(r?.sha256)&&re.test(cs),'배포 식별 자료 불일치');
    const b=await bytes('../'+path+q);req(b.byteLength===r.bytes,'시장 자료 크기 불일치');return await accept(b,r.sha256,cs,'Pages 공개 경로');
   }catch(main){
    const r=parse(await bytes(rawBase+'realdash-index/release.json'+q));req(r.schema===1&&r.kind==='realdash-index'&&r.manifestSha===ms&&commit.test(r.commit)&&re.test(r.marketSha)&&re.test(r.catalogSha),'본 경로 '+main.message+' / 일치하는 복구본 없음');

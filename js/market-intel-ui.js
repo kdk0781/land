@@ -39,7 +39,7 @@ async function load(){
   let p;
   try{
    const marker=parse(await bytes('../deploy_status.json'+q)),record=marker.files?.[path];
-   if(marker.state!=='artifact-verified'||marker.version!=='3.0'||marker.files?.['manifest.json']?.sha256!==ms||!shaRE.test(record?.sha256)||!shaRE.test(marker.files?.['apt-index/catalog.json']?.sha256))throw Error('현재 배포 식별 자료 불일치');
+   if(marker.state!=='artifact-verified'||marker.version!=='3.1'||marker.files?.['manifest.json']?.sha256!==ms||!shaRE.test(record?.sha256)||!shaRE.test(marker.files?.['apt-index/catalog.json']?.sha256))throw Error('현재 배포 식별 자료 불일치');
    const b=await bytes('../'+path+q);
    if(await hash(b)!==record.sha256||b.byteLength!==record.bytes)throw Error('시장 인덱스 해시 불일치');
    p=parse(b);if(p.manifestSha!==ms||p.catalogSha!==marker.files['apt-index/catalog.json'].sha256)throw Error('시장 원본 불일치');
