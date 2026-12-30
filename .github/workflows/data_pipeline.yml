@@ -140,6 +140,9 @@ jobs:
       - name: Validate source and optional unit tests
         run: |
           python -m py_compile fetch_data.py update_all.py recovery_journal.py recovery_backup.py smart_validation.py data_integrity.py build_apt_index.py build_market_index.py build_smart_boundary.py deploy_guard.py publish_index.py recovery_target.py
+          node --check js/deal-core.js
+          node --check js/deal-ui.js
+          node tests/test_deal.cjs
           node --check js/map-core.js
           node --check js/map-ui.js
           node tests/test_smart_map.cjs
@@ -193,6 +196,7 @@ jobs:
           TO_MONTH: ${{ inputs.to_month }}
           SCHEDULE_EXPR: ${{ github.event.schedule }}
           OPERATION: ${{ inputs.operation }}
+          REALDASH_FAST_REPAIR_RESERVE: ${{ vars.REALDASH_FAST_REPAIR_RESERVE }}
         run: |
           mode=manual
           if [[ "$SCHEDULE_EXPR" == '17 * * * *' || "$OPERATION" == fast ]]; then mode=fast; fi
@@ -233,6 +237,8 @@ jobs:
               s = json.loads(p.read_text(encoding='utf-8'))
               r = s.get('recovery', {})
               print('## DATA INTEGRITY / SMART RECOVERY')
+              if s.get("fastRepairReserve"):
+                  print(f"- FAST 실패 지역 자동 복구: 추가 호출 여유 {s['fastRepairReserve']}회 (공급자 제한 시 중지)")
               print(f"- 실행 상태: {s.get('state', 'unknown')}")
               print(f"- 중단 체크포인트 월: {s.get('checkpointMonths', [])}")
               print(f"- 복구 진행 중인 과거 월: {s.get('stagedMonths', 0)}")
