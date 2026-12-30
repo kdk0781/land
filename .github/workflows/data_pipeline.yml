@@ -20,6 +20,7 @@ on:
       - update_all.py
       - build_apt_index.py
       - build_market_index.py
+      - build_smart_boundary.py
       - deploy_guard.py
       - publish_index.py
       - recovery_target.py
@@ -138,9 +139,10 @@ jobs:
         run: python update_all.py
       - name: Validate source and optional unit tests
         run: |
-          python -m py_compile fetch_data.py update_all.py recovery_journal.py recovery_backup.py smart_validation.py data_integrity.py build_apt_index.py build_market_index.py deploy_guard.py publish_index.py recovery_target.py
+          python -m py_compile fetch_data.py update_all.py recovery_journal.py recovery_backup.py smart_validation.py data_integrity.py build_apt_index.py build_market_index.py build_smart_boundary.py deploy_guard.py publish_index.py recovery_target.py
           node --check js/map-core.js
           node --check js/map-ui.js
+          node tests/test_smart_map.cjs
           node tests/test_map_intel.cjs
           node tests/test_map_ui.cjs
           RD_TEST_BACKUP=1 node tests/test_map_ui.cjs
@@ -301,6 +303,15 @@ jobs:
           if [[ -f collection_status.json ]]; then cp collection_status.json _site/; fi
           touch _site/.nojekyll
           du -sh _site
+      - uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: .smartmap-cache
+          key: smartmap-20260401-${{ hashFiles('build_smart_boundary.py', 'districts.json') }}
+      - name: SMART MAP — prepare administrative boundary layer
+        run: |
+          python -m pip install --disable-pip-version-check --retries 1 --timeout 15 shapely==2.1.2 || true
+          python build_smart_boundary.py --site _site
       - name: DATA SANITIZER — record excluded analysis rows
         run: |
           python - <<'PYCODE' >> "$GITHUB_STEP_SUMMARY"
