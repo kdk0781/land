@@ -1,0 +1,322 @@
+{
+  "schema": 1,
+  "version": "3.5.2",
+  "auditedCommit": "f95da5cc5a5245e52d5d9384a689b9f7ea9f7ba3",
+  "repository": "kdk0781/land",
+  "candidates": {
+    "trade.json": {
+      "blob": "f16b34eae1cdf75ddc096b7d53c047d8ccc0a6a0",
+      "bytes": 29846588,
+      "kind": "legacy"
+    },
+    "trade_gyeonggi_a.json": {
+      "blob": "1c066c6b9845f6cbb6dc5a55fb8b672d4d909a29",
+      "bytes": 4657492,
+      "kind": "legacy"
+    },
+    "trade_gyeonggi_b.json": {
+      "blob": "2fa5b525e6f5d466ab2471539c7d702952b64557",
+      "bytes": 4681426,
+      "kind": "legacy"
+    },
+    "trade_incheon.json": {
+      "blob": "179056f96a176d6d171364ad5968d349902ebd74",
+      "bytes": 1648600,
+      "kind": "legacy"
+    },
+    "trade_seoul.json": {
+      "blob": "d8ff0e10cb3415a40a8316a64949dccdaa0ff440",
+      "bytes": 4441570,
+      "kind": "legacy"
+    },
+    "kb.json": {
+      "blob": "dc81ac69ada2a4a2b1927628bd7677b8b7d9327f",
+      "bytes": 3247814,
+      "kind": "legacy"
+    },
+    "map.csv": {
+      "blob": "e59bb8c8c1c67852ce98897749f72e47cd19d52b",
+      "bytes": 3282064,
+      "kind": "legacy"
+    },
+    "convert_kb.py": {
+      "blob": "30fb5c66011f7770f4e374479cf33b7e3ab7d180",
+      "bytes": 7174,
+      "kind": "legacy"
+    },
+    "signal.html": {
+      "blob": "d9b41f22359d6860466ced114032dbeb6c498301",
+      "bytes": 4174,
+      "kind": "legacy"
+    },
+    "data/test.json": {
+      "blob": "8b137891791fe96927ad78e64b0aad7bded08bdc",
+      "bytes": 1,
+      "kind": "legacy"
+    },
+    "APT_INSIGHT_v2.7_GUIDE.md": {
+      "blob": "4a2c81eea222b8690803e7aed68a8968e198dd54",
+      "bytes": 5282,
+      "kind": "guide"
+    },
+    "AUTO_DEPLOY_RECOVERY_v2.8.2_GUIDE.md": {
+      "blob": "187c32f442b77f8ac4bac0d27a6d7f466684fd49",
+      "bytes": 7666,
+      "kind": "guide"
+    },
+    "AUTO_REPAIR_GUIDE.md": {
+      "blob": "d2f042f38409ec418b21cef3591c353c4991559c",
+      "bytes": 4924,
+      "kind": "guide"
+    },
+    "DATA_GUARD_v2.6.4_GUIDE.md": {
+      "blob": "36a57f638f05aad62b639a5c83dd9b9b139b1b89",
+      "bytes": 3091,
+      "kind": "guide"
+    },
+    "DATA_INTEGRITY_GUIDE.md": {
+      "blob": "5d45dff936eb84a49e4fe116f309c76948f33ac0",
+      "bytes": 5618,
+      "kind": "guide"
+    },
+    "DATA_SANITIZER_RECOVERY_v2.8.3_GUIDE.md": {
+      "blob": "0a62670454fc8996a19ec868b1d1fc2dc44b4a74",
+      "bytes": 7314,
+      "kind": "guide"
+    },
+    "DEAL_INTELLIGENCE_v3.3_적용안내.md": {
+      "blob": "5d00a9fa63cf5d4e0d998e2c111c00e9cdabae92",
+      "bytes": 4700,
+      "kind": "guide"
+    },
+    "DEPLOY_GUARD_v2.8.1_GUIDE.md": {
+      "blob": "3e6bfe829412afe6d287427495d76c12e5cee724",
+      "bytes": 7441,
+      "kind": "guide"
+    },
+    "DESIGN_UNIFIED_GUIDE.md": {
+      "blob": "4d27cab772307071ac4a01f9e877f3b8eee13c47",
+      "bytes": 2619,
+      "kind": "guide"
+    },
+    "DURABLE_RECOVERY_GUIDE.md": {
+      "blob": "8cec111fcd4fc2436ee8d3e802a6c9dc11d4d3d3",
+      "bytes": 5371,
+      "kind": "guide"
+    },
+    "FAVICON_GUIDE.md": {
+      "blob": "0bb1dd47a656d1f015a28f769936a8e922407122",
+      "bytes": 2746,
+      "kind": "guide"
+    },
+    "GUIDE.md": {
+      "blob": "538d1e6df062e38b6d8f76b8018b966376b97311",
+      "bytes": 5112,
+      "kind": "guide"
+    },
+    "HISTORY_RECOVERY_GUIDE.md": {
+      "blob": "ac8c2fdfa7001bc8d86c9516444bb18a9e2a4535",
+      "bytes": 5031,
+      "kind": "guide"
+    },
+    "LAND_SIGNAL_GUIDE.md": {
+      "blob": "29cec13664faa9397ee5149dc8fc554087cf098b",
+      "bytes": 4315,
+      "kind": "guide"
+    },
+    "LIVE_UPDATE_GUIDE.md": {
+      "blob": "4496e1f9532b73cafa7d20911a5267e59333df10",
+      "bytes": 5902,
+      "kind": "guide"
+    },
+    "MAP_INTELLIGENCE_v3.0_적용안내.md": {
+      "blob": "19da5f60022e8c949b04df99d474195ade63ff4a",
+      "bytes": 5487,
+      "kind": "guide"
+    },
+    "MARKET_INTELLIGENCE_v2.9_GUIDE.md": {
+      "blob": "e3bd444e0e468a989f190b1725c5050585aad6d4",
+      "bytes": 7277,
+      "kind": "guide"
+    },
+    "MARKET_LAB_GUIDE.md": {
+      "blob": "421adae06c152b1b48cae449d9e735800675160f",
+      "bytes": 4653,
+      "kind": "guide"
+    },
+    "MY_INSIGHT_v2.8_GUIDE.md": {
+      "blob": "8ccb6168f0251f93b82cdbe8f947cc09979444c6",
+      "bytes": 7234,
+      "kind": "guide"
+    },
+    "README_v3.5.1_설치안내.md": {
+      "blob": "23ade8edcacd23864cbc3a805de4c1a238c38e86",
+      "bytes": 4852,
+      "kind": "guide"
+    },
+    "README_v3.5_SMART_MATCH.txt": {
+      "blob": "59f7b0ee0aeaff77ef70330a6083fcaaca5348e1",
+      "bytes": 4545,
+      "kind": "guide"
+    },
+    "SMART_ALERT_v3.4_적용안내.md": {
+      "blob": "a6a79065c3b393202d336689a298af4c209309fb",
+      "bytes": 5743,
+      "kind": "guide"
+    },
+    "SMART_MAP_v3.1_적용안내.md": {
+      "blob": "a97982efc61b79e26dac119e5109691a767a75a5",
+      "bytes": 3928,
+      "kind": "guide"
+    },
+    "SMART_UX_v3.2_적용안내.md": {
+      "blob": "49501cdca4ec4d5bd6d7915f0e1670164fe04725",
+      "bytes": 3979,
+      "kind": "guide"
+    },
+    "SMART_VALIDATION_GUIDE.md": {
+      "blob": "e073ff53aba47b9bfff1b698af54a8f162917d1a",
+      "bytes": 5862,
+      "kind": "guide"
+    },
+    "UI_UX_REFINEMENT_v3.1.1_적용안내.md": {
+      "blob": "687f19b2915c0ba85935eec072cca64ace724c4a",
+      "bytes": 3629,
+      "kind": "guide"
+    },
+    "UPDATE_GUIDE.md": {
+      "blob": "1021a61102f16e3f84fcf22ab535a88abbd9e990",
+      "bytes": 10585,
+      "kind": "guide"
+    }
+  },
+  "sourceBlobs": {
+    ".github/workflows/data_pipeline.yml": "4c13e539121a694a8c77852d2ce668467fb34124",
+    ".github/workflows/deploy_monitor.yml": "9c29fa502470c63e25b72b58082e1edc10eefdaa",
+    "404.html": "70ce49e74c2e39b0a7fc69fddb29642008c7a906",
+    "build_apt_index.py": "4d442d439e7e45d231b4259912817d7c5d6f5dc8",
+    "build_market_index.py": "2a060a455ad7244ebec7581355c626cacd9b081c",
+    "build_match_index.py": "b34befd7cabbc98d22ef9228fac57fdeaab79cc9",
+    "build_region_index.py": "6983fba1a199bba622c720710374c5c6653789ba",
+    "build_smart_boundary.py": "90740a5a014f4b200af3fb17fe83158ef1c801e3",
+    "css/alert.css": "bfc4cc314221a8c92c7b703a9ae55cb3313d4eb3",
+    "css/apt.css": "d6db433ff362254c407a01358d02289ab37fdbdc",
+    "css/deal.css": "912928fc3989ce40736b0a48e7bf74b31c93f8b1",
+    "css/lab-bridge.css": "9ac201486ef5c52cac0f20acb48c2607291c4257",
+    "css/lab.css": "5e0310acde31d71d93ff9826f1d41368fa30fd68",
+    "css/map-intel.css": "1932247db9e1c09c69ff1016406402f6fca67a73",
+    "css/market-intel.css": "4321fcd821893371e0bcc6f88c417ddc79c119a4",
+    "css/match.css": "15ba57540a67f9f6c76ecb18d79c11c6ad03a85d",
+    "css/my.css": "d9136a13de96adb29bd1d61d1595ad1c1b27b2a6",
+    "css/signal.css": "f384c6b3de5a6b0ae9d9ccf2d16495f017065d5f",
+    "css/smart-map.css": "bdac49d1844619ed7c99fbe019c2b76b62c283ae",
+    "css/style.css": "5be8bc7cce5af510f7c4633da6a80034321ed242",
+    "css/suite.css": "80e7c82cbd0476ba9d7839eb8d3ca592d57bd3e4",
+    "data_integrity.py": "bb404a0bb6b752884d899c556d0ad833b830499a",
+    "deploy_guard.py": "2a5c4a49f3690756b75ccded91fcdb706c5c4782",
+    "district_rules.py": "4bd1d530aa87567a765380f89043b1047c3d9a15",
+    "fetch_data.py": "859faf5203ad12fa6223c8ddded202e104cc1423",
+    "index.html": "70ce49e74c2e39b0a7fc69fddb29642008c7a906",
+    "js/alert-core.js": "f6f73f1f4ce8fe990ec10889bf0897107915a813",
+    "js/alert-ui.js": "420608334054583148e095dcb471b2012371c6a4",
+    "js/apt-core.js": "14db0013802e1dd3b30dbd80799f8c50295a4279",
+    "js/apt-ui.js": "afe29da601710c1608da434cac56ec125cfd485f",
+    "js/apt.html": "265d12f85b8c8dfc7837ecfdbd72668af3042772",
+    "js/deal-core.js": "21138e7d0ceec693b4ba9b7684a21e814537934e",
+    "js/deal-ui.js": "decf36ea35ef3422f4fdfd237bbfd4bbe18d66b3",
+    "js/deploy-guard-ui.js": "a79aaacfc11044cd0564dd8f9d6627c0fe7be4ff",
+    "js/index-recovery.js": "2901f453e67f21edaef20abc8fc8751aab86e63d",
+    "js/lab-bridge.js": "828ed58b5ac73cfd4445f89aa1421708c02cb88c",
+    "js/lab-core.js": "4da0de6b85ae7f5c853d98b29e403a5d4fbb39b1",
+    "js/lab-ui.js": "c92c682c07d68cbbe20539736d3c600add3165d0",
+    "js/lab.html": "cc48ff49e8a9e98d3f4ffbb708d34548c1ac553f",
+    "js/map-core.js": "a1f0ddcdda38e0a70e5cd59dfb079c625ae34e2d",
+    "js/map-ui.js": "7651a505ab35b7bd1b97f6f0635c68607ad93398",
+    "js/map.html": "81b773c4f1608128d5356519a3854e1b4816b57b",
+    "js/market-intel-core.js": "c088abd35b43faca294a2a386d7b1a751099f6aa",
+    "js/market-intel-ui.js": "0a11b0f7e60366a1f3d4d7d3d388bf6d891042c9",
+    "js/match-core.js": "3fe27d82031f082dff06f54909d5db14dd7f5c0f",
+    "js/match-ui.js": "4bf652f9526af0aa0e709c651d386801d77cb357",
+    "js/match.html": "3fb0d0a07e10e697cbecaa8aa788b55fdd8c890a",
+    "js/my-core.js": "c2e6e8ccb90c1130926376eeb810490fea91a3f2",
+    "js/my-ui.js": "076239181b6bbf4fb269c177ebb160e71bfb82e5",
+    "js/my.html": "d068d4e22ec50cc4d222fffc0b69e28ca0c133ab",
+    "js/region-index.js": "fc32dc33352fe3934e022822931d77989d591c8e",
+    "js/script.js": "5d10f6696cfe0c4f77ff53970c812abed5203707",
+    "js/signal-core.js": "3afa5ae8caca11bdc0d9c77ad674feb3f67a56f6",
+    "js/signal-ui.js": "582cd97e42eb3a5ebfc952c93ee4623f37a3531e",
+    "js/signal.html": "e119de8ffd7458765ddec34dcdb43bbb7f770938",
+    "js/smart-map-config.js": "003166d9ffaffb7bf55a54d9d2b64b603338cf75",
+    "js/smart-map-core.js": "3131edd703d5d722216d8ce30d8d123ffaf0d5f5",
+    "js/smart-map-ui.js": "1520321d2bf3852d618d8e0f9c9689ce02b20624",
+    "js/suite.js": "1c0d94722b4ee3725937521efa1de980825273d9",
+    "publish_index.py": "210351124d4439740069055141d06bda5dd625b0",
+    "recovery_backup.py": "c7dae2f53245169cf45a4fa7f91494ef61c63df3",
+    "recovery_journal.py": "cab591faaf4a7dc8240fc8863f9ae1b0d4c97a71",
+    "recovery_target.py": "b460d61503a0a4693c2865596bcbf501e158a4dc",
+    "smart_validation.py": "4de32923bfa0ea2c3e81a633259f4362601a2a95",
+    "tests/test.js": "8b137891791fe96927ad78e64b0aad7bded08bdc",
+    "tests/test_apt_index.py": "ea18a19223cff771a167c0afa8ac43d0c93df724",
+    "tests/test_apt_insight.cjs": "5712a753a13665c96928453bf9d09c98cc64763f",
+    "tests/test_apt_ui.cjs": "0f0891d1fb4a2213038e0863008de125a39cda78",
+    "tests/test_data_integrity.py": "a122e6b736b6600ff15fae5192598a5e84c2c03b",
+    "tests/test_deal.cjs": "f0cc749d886ac18c108ec9e73fbb3309f8957e6b",
+    "tests/test_deploy_guard.py": "c9f0cd5add155f07a20e907e26b9e5e29aef90f9",
+    "tests/test_durable_recovery.py": "19b796ce15aae9f9119a8a00e3df435cbb664983",
+    "tests/test_fast_reserve.py": "4772de9aeb4e5f34f1b9a043c37b7726eb835e50",
+    "tests/test_frontend.cjs": "da8710aa8e80d6ba5aa1d9ac90e80ab482dca463",
+    "tests/test_guard_status.cjs": "78d7d97047d1bc6e7bf213b02285e4a71cf52d3b",
+    "tests/test_guard_status.py": "622c904ee86e59fdf594b6294b57602e081cf41b",
+    "tests/test_history.py": "5114bf99c2aeba54d50684e317730b877be3a47a",
+    "tests/test_index_recovery.cjs": "f75a77ebef9a4edfb051f274c01ed1dd426abbb2",
+    "tests/test_integrity_views.cjs": "9ce37a0c96bb5a8dac87abfd235eeab3b2dad605",
+    "tests/test_lab.cjs": "b346acfdbc53f6035bd7babe48b39326089632f9",
+    "tests/test_lab_integration.cjs": "c2ca6ef4cc88cd407a71b9ffc97be2efd88c1121",
+    "tests/test_map_intel.cjs": "e211f3c43cb36a2e9cfb96671887cc1d4c10754b",
+    "tests/test_map_ui.cjs": "929e5f9ea21aba1bfb4cd94c1c57faebd3c2fc52",
+    "tests/test_market_index.py": "038e997f475c30e3be553cb1c8d689e04f9c462f",
+    "tests/test_market_intel.cjs": "9a65dd081016fad571f15cc926449f70db40f658",
+    "tests/test_market_ui.cjs": "ca604818cc57f0fec70230044188e3473479d951",
+    "tests/test_my_browser.cjs": "5d2647800820ec1f4fecf8b865131fde4ad814f3",
+    "tests/test_my_insight.cjs": "edcdb05471ed9aeed224ef2a1706db514d29716c",
+    "tests/test_my_ui.cjs": "0b0b63106954fcc9c1f9066b186456306476dd46",
+    "tests/test_pipeline.py": "229f87ef5ceb523100882366ec2ddbe01fd51854",
+    "tests/test_publish_index.py": "542191743fe4ca1c497f13d2527ec1c4c823cfc3",
+    "tests/test_realtime.py": "74fe7cbb3fbab5c09099acca7b0a35fbf0355ef1",
+    "tests/test_region_index.cjs": "8afe6d75f213280f0408f3831bf4ec5d0bebd1e5",
+    "tests/test_region_views.cjs": "1c021b8d644fe5bc9124ae4a3629ffdf4536c9e7",
+    "tests/test_repair.py": "80e7a2f116e6b1a29907fce9d6194bbda8c7f3f2",
+    "tests/test_sanitizer.py": "7500aa14fa984d45b5036f82ec39176871a77e39",
+    "tests/test_signal.cjs": "7c2d55cc554bf77ebb9d1fdca3fd2e32e19b9a6f",
+    "tests/test_smart_alert.cjs": "41971f4c7f833f0cb1654ee008277b227b208849",
+    "tests/test_smart_boundary.py": "9ddeb15aada226c6b832c485ccb9a87b8f7a08a6",
+    "tests/test_smart_map.cjs": "8b2870cbdbc1554241e2b03ec83556ae049fef7e",
+    "tests/test_smart_match.cjs": "97c84aac1a991b000ce6e69fc61b36ed328e0e90",
+    "tests/test_smart_recovery.py": "7635b7d37566ceccf712de8aeb387b4d69379ce7",
+    "tests/test_smart_validation.py": "1145e24f43c07f258f37f270047348c3fd873e8d",
+    "tests/test_suite.cjs": "e59db39d7ecb3e4c84e7d95df988fb9c20324451",
+    "update_all.py": "3ba6ab3ec4409d7b89239f1211b76cccf27488ae"
+  },
+  "protected": [
+    "data/",
+    "ico/",
+    "recovery_archive/",
+    "recovery_state/",
+    "recovery_validation/",
+    "recovery_stage/",
+    "recovery_journal/",
+    "smart-map-seed/",
+    "manifest.json",
+    "collection_status.json",
+    "apt_trade_data.csv",
+    "districts.json",
+    "README.md",
+    "maintenance/",
+    ".github/",
+    "js/",
+    "css/",
+    "tests/"
+  ],
+  "explicitException": "data/test.json",
+  "guideSha256": "09cbb868513a9dc3769b8778255c7862ff326f780a508ed8540a33f2f89068b4"
+}
