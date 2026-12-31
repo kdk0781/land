@@ -1,0 +1,145 @@
+name: RealDash — REPOSITORY CLEANUP
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: 'preview = delete nothing / apply = create backup, remove audited files, validate'
+        type: choice
+        options: [preview, apply]
+        default: preview
+        required: true
+      confirmation:
+        description: 'apply only: type CLEANUP (preview may remain blank)'
+        type: string
+        required: false
+      deploy_after:
+        description: 'After successful cleanup, request deploy-guard (no API collection)'
+        type: boolean
+        default: true
+        required: true
+
+# Same lock as the production collection/deployment workflow.
+concurrency:
+  group: realdash-pages
+  cancel-in-progress: false
+permissions:
+  contents: write
+  actions: write
+jobs:
+  cleanup:
+    if: github.ref == 'refs/heads/main' && github.repository == 'kdk0781/land'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Confirm requested mode
+        env:
+          MODE: ${{ inputs.operation }}
+          CONFIRM: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          echo "RECEIPT=$RUNNER_TEMP/realdash-cleanup-receipt.json" >> "$GITHUB_ENV"
+          if [[ "$MODE" == apply && "$CONFIRM" != CLEANUP ]]; then
+            echo "::error::apply 실행은 confirmation에 CLEANUP을 정확히 입력해야 합니다."
+            exit 1
+          fi
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Verify cleanup utility against failure cases
+        run: python -m unittest discover -s maintenance -p 'test_*.py' -v
+      - name: Audit exact paths and all stored transaction evidence (read only)
+        id: plan
+        run: python maintenance/repository_cleanup.py plan --receipt "$RECEIPT"
+      - name: Backup exact current main before any deletion
+        id: backup
+        if: inputs.operation == 'apply' && steps.plan.outputs.count != '0'
+        env:
+          EXPECTED: ${{ steps.plan.outputs.head }}
+        run: |
+          set -euo pipefail
+          ref="refs/heads/backup/realdash-v3.5.2-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          local_sha="$(git rev-parse HEAD)"
+          remote_sha="$(git ls-remote --heads origin refs/heads/main | cut -f1)"
+          [[ "$local_sha" == "$EXPECTED" && "$remote_sha" == "$EXPECTED" ]] || {
+            echo "::error::main이 바뀌었습니다. 삭제 전 중단합니다."
+            exit 1
+          }
+          [[ -z "$(git ls-remote --heads origin "$ref")" ]] || {
+            echo "::error::백업 이름 충돌. 정리를 중단합니다."
+            exit 1
+          }
+          # Normal push only. A successful verified remote backup is mandatory.
+          git push origin "$EXPECTED:$ref"
+          [[ "$(git ls-remote --heads origin "$ref" | cut -f1)" == "$EXPECTED" ]] || {
+            echo "::error::백업 브랜치 원격 해시 불일치."
+            exit 1
+          }
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "## 정리 전 원격 백업 완료" >> "$GITHUB_STEP_SUMMARY"
+          printf -- '- 백업 브랜치: `%s`\n- 커밋: `%s`\n' "${ref#refs/heads/}" "$EXPECTED" >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove only exact audited unchanged files
+        if: inputs.operation == 'apply' && steps.plan.outputs.count != '0'
+        env:
+          BACKUP_REF: ${{ steps.backup.outputs.ref }}
+        run: python maintenance/repository_cleanup.py apply --receipt "$RECEIPT" --backup-ref "$BACKUP_REF"
+      - name: Validate existing Python and JavaScript functionality before commit
+        if: inputs.operation == 'apply' && steps.plan.outputs.count != '0'
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s tests -v
+          for f in js/*.js; do node --check "$f"; done
+          for f in deal smart_alert smart_match region_index smart_map map_intel map_ui market_intel market_ui index_recovery apt_insight apt_ui my_insight my_ui guard_status signal region_views integrity_views suite lab frontend; do
+            node "tests/test_${f}.cjs"
+          done
+          for f in map_ui market_ui apt_ui my_ui; do RD_TEST_BACKUP=1 node "tests/test_${f}.cjs"; done
+      - name: Reverify deletion-only Git diff and unchanged data
+        if: inputs.operation == 'apply' && steps.plan.outputs.count != '0'
+        run: python maintenance/repository_cleanup.py verify --receipt "$RECEIPT"
+      - name: Commit and push without force (abort if main has moved)
+        id: commit
+        if: inputs.operation == 'apply' && steps.plan.outputs.count != '0'
+        env:
+          EXPECTED: ${{ steps.plan.outputs.head }}
+        run: |
+          set -euo pipefail
+          [[ "$(git ls-remote --heads origin refs/heads/main | cut -f1)" == "$EXPECTED" ]] || {
+            echo "::error::검사 도중 main 변경. 백업은 보존되고 main 삭제는 진행하지 않았습니다."
+            exit 1
+          }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "RealDash v3.5.2: remove only audited legacy files"
+          # Non-fast-forward races are refused; no retry/rebase/force.
+          git push origin HEAD:refs/heads/main
+          actual="$(git rev-parse HEAD)"
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$actual" FETCH_HEAD
+          echo "sha=$actual" >> "$GITHUB_OUTPUT"
+          echo "## 저장소 정리 커밋 공개 완료 — $actual" >> "$GITHUB_STEP_SUMMARY"
+      - name: Request normal deploy-guard for public validation
+        id: redeploy
+        if: inputs.operation == 'apply' && steps.commit.outcome == 'success' && inputs.deploy_after
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh workflow run data_pipeline.yml --ref main -f operation=deploy-guard; then
+            echo "## deploy-guard 요청 성공 — 별도 실행 내역에서 배포/공개 검증 완료를 확인하세요." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::정리는 이미 정상 커밋됨. 배포 요청만 실패했습니다. RealDash — Collect and Deploy > deploy-guard를 직접 실행하세요."
+            echo "## 정리 커밋 성공 / deploy-guard 수동 실행 필요" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Save audit receipt
+        if: always() && steps.plan.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: realdash-cleanup-audit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/realdash-cleanup-receipt.json
+          if-no-files-found: error
+          retention-days: 30
