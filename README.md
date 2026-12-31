@@ -149,3 +149,7 @@ Pages 경로의 검색·경계가 실패하면 동일 manifest/검증 SHA의 독
 - 모바일/PC CSS, ico 및 기존 API 키 설정 유지
 
 이번 감사 기준 main: f95da5cc5a5245e52d5d9384a689b9f7ea9f7ba3 (2026-12-31). 감사 목록: 기존 미사용 파일 10개 + 안내서 27개, 합계 51,961,809 bytes. 실제 삭제는 preview 결과를 기준으로 합니다. 삭제 후 신규 수집 스케줄에서 업데이트될 수 있는 거래 수치를 이 문서에 고정하지 않습니다.
+
+## v3.7 SMART LOCATION
+
+신규 설치 및 API 설정: [LOCATION_API_SETUP.md](LOCATION_API_SETUP.md). 기존 실거래 및 ico 유지, 입지 원본은 별도 파이프라인입니다.

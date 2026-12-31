@@ -23,7 +23,7 @@ function card(r){const a=el('article',null,'match-card'),top=el('div',null,'matc
  const stats=el('div',null,'match-stats');for(const [k,v] of [[used.type==='sale'?'매매 중위가':'전세 가중평균',money(r.price)],['전용면적',area(r.area)],['거래·계약 표본',fmt(r.count)+'건'],['동일 동 주변 대비',pct(r.delta)]]){const x=el('div');x.append(el('small',k),el('strong',v));stats.append(x)}a.append(stats);
  a.append(el('p',r.reference==null?'동일 동·면적 ±2㎡·다른 단지 3개 미만으로 가격 경쟁력 판단 보류.':'비교 단지 '+r.peers+'개 · 환산 기준 '+money(r.reference)+' · 대상과 동일 면적 환산, 층·준공연도 차이 가능.','ai-muted'));
  const d=el('details'),s=el('summary','점수 구성 보기');d.append(s,el('p','예산 '+r.scores.budget+'/35 · 면적 '+r.scores.area+'/25 · 지역 '+r.scores.region+'/15 · 거래 '+r.scores.activity+'/15 · 비교 가격 '+r.scores.value+'/10 (비교 불가 시 5점)','ai-muted'));a.append(d);
- const links=el('div',null,'match-actions');links.append(action('단지 분석',url(r,'apt.html')),action('지도 위치·주변 비교',url(r,'map.html')+'#match-location'),action('매수 상담 분석',url(r,'consult.html')));a.append(links);return a}
+ const links=el('div',null,'match-actions');links.append(action('단지 분석',url(r,'apt.html')),action('지도 위치·주변 비교',url(r,'map.html')+'#match-location'),action('매수 상담 분석',url(r,'consult.html')),action('입지 분석',url(r,'location.html')));a.append(links);return a}
 function render(){const host=$('match-results');host.replaceChildren();$('match-more').hidden=true;const ok=result?.ready&&result.rows.length>0;
  for(const id of ['match-print','match-csv'])$(id).disabled=!ok;
  $('match-save').disabled=!result?.ready;

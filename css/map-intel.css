@@ -44,7 +44,7 @@ html[data-suite=map] *{box-sizing:border-box}html[data-suite=map] [hidden]{displ
   html[data-suite=realdash] .rd-suite-top {padding:12px 0;min-height:72px}
   html[data-suite] .rd-suite-brand {gap:10px;min-width:0}
   html[data-suite] .rd-suite-name {font-size:20px;line-height:1.25}
-  html[data-suite] .rd-suite-nav {display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:5px;align-items:stretch;min-width:0}
+  html[data-suite] .rd-suite-nav {display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:5px;align-items:stretch;min-width:0}
   html[data-suite] .rd-suite-nav a {display:flex;align-items:center;justify-content:center;min-height:44px;min-width:0;padding:8px 5px;white-space:normal;line-height:1.35;font-size:12px;word-break:keep-all}
   html[data-suite] .rd-suite-actions {gap:8px;min-width:0}
   html[data-suite] .rd-suite-actions button {min-height:44px}

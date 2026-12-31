@@ -1,0 +1,10 @@
+{
+  "apartments": {"source":"공식 단지 좌표 제공 자료","url":"","allowPublish":false},
+  "rail": {"source":"전국도시철도역사정보표준데이터","url":"","allowPublish":false,"nationwide":false},
+  "bus": {"source":"전국버스정류장위치정보표준데이터","url":"","allowPublish":false,"nationwide":false},
+  "school": {"source":"전국초중등학교위치표준데이터","url":"","allowPublish":false,"nationwide":false},
+  "zones": {"source":"교육청 공식 통학구역 경계","url":"","allowPublish":false},
+  "life": {"source":"소상공인 상가업소정보 (선별 생활시설)","url":"","allowPublish":false,"nationwide":false},
+  "medical": {"api":"","source":"건강보험심사평가원 병원정보","url":"","allowPublish":false,"nationwide":false},
+  "park": {"source":"전국도시공원정보표준데이터","url":"","allowPublish":false,"nationwide":false}
+}
