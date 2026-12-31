@@ -1,0 +1,91 @@
+name: RealDash — LOCATION GUARD
+on:
+  schedule:
+    - cron: '27 19 * * *'
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: 'location-update=수집 / location-repair=재수집·검증 / location-check=검증만'
+        type: choice
+        options: [location-update, location-repair, location-check]
+        default: location-update
+      budget:
+        description: 'VWorld 주소 조회 최대 건수 (0~500)'
+        type: string
+        default: '100'
+concurrency:
+  group: realdash-pages
+  cancel-in-progress: false
+permissions:
+  contents: write
+  actions: write
+jobs:
+  location:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify existing snapshots
+        if: inputs.operation == 'location-check'
+        run: python location_guard.py verify
+      - name: Recover newer verified snapshot from a previous run
+        if: inputs.operation != 'location-check'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/location-recovery"
+          artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '[.artifacts[] | select(.expired == false and (.name | startswith("location-snapshot-")))] | first | .id // empty')
+          if [[ -n "$artifact" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$RUNNER_TEMP/location-recovery.zip"
+            unzip -q "$RUNNER_TEMP/location-recovery.zip" -d "$RUNNER_TEMP/location-recovery"
+            python location_guard.py restore --inputs "$RUNNER_TEMP/location-recovery"
+          fi
+      - name: Build current apartment catalog
+        if: inputs.operation != 'location-check'
+        run: python build_apt_index.py --output "$RUNNER_TEMP/location-index"
+      - name: Collect and verify independent location data
+        if: inputs.operation != 'location-check'
+        env:
+          VWORLD_API_KEY: ${{ secrets.VWORLD_API_KEY }}
+          LOCATION_DATA_KEY: ${{ secrets.LOCATION_DATA_KEY }}
+          LOCATION_GEOCODE_ALLOWED: ${{ vars.LOCATION_GEOCODE_ALLOWED }}
+          BUDGET: ${{ inputs.budget || '100' }}
+        run: |
+          python location_guard.py build --catalog "$RUNNER_TEMP/location-index/catalog.json" --budget "$BUDGET"
+          python location_guard.py verify
+      - name: Backup validated location snapshots
+        if: inputs.operation != 'location-check' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: location-snapshot-${{ github.run_id }}-${{ github.run_attempt }}
+          path: location-data/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Commit location snapshots only
+        if: inputs.operation != 'location-check'
+        id: commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- location-data
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "LOCATION GUARD: validated location snapshots"
+          for n in 1 2 3 4; do
+            if git push origin HEAD:main; then echo "updated=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+            git fetch origin main
+            if ! git rebase origin/main; then git rebase --abort; echo "::error::입지 파일 충돌. LOCATION snapshot artifact에 백업 보존."; exit 1; fi
+            sleep "$((n*4))"
+          done
+          exit 1
+      - name: Request guarded Pages deployment
+        if: steps.commit.outputs.updated == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run data_pipeline.yml --ref main -f operation=deploy-guard

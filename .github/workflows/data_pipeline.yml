@@ -24,6 +24,7 @@ on:
       - build_region_index.py
       - build_smart_boundary.py
       - 'smart-map-seed/**'
+      - location_guard.py
       - deploy_guard.py
       - publish_index.py
       - recovery_target.py
@@ -320,6 +321,7 @@ jobs:
           cp index.html 404.html manifest.json _site/
           cp -r css js data _site/
           python build_apt_index.py --output _site/apt-index
+          python location_guard.py stage --output _site/location-data
           python build_market_index.py --site _site --source .
           if [[ -d ico ]]; then cp -r ico _site/; fi
           if [[ -f collection_status.json ]]; then cp collection_status.json _site/; fi
