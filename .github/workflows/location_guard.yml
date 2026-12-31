@@ -5,14 +5,18 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: 'location-update=수집 / location-repair=재수집·검증 / location-check=검증만'
+        description: 'location-update=수집 / location-repair=이어서 재수집·검증 / location-check=저장 검증 / location-check-api=의료 API 사전 점검'
         type: choice
-        options: [location-update, location-repair, location-check]
+        options: [location-update, location-repair, location-check, location-check-api]
         default: location-update
       budget:
         description: 'VWorld 주소 조회 최대 건수 (0~500)'
         type: string
         default: '100'
+      medical_pages:
+        description: '이번 실행 의료 페이지 최대 수 (기본 200, 중간 저장 후 이어받기)'
+        type: string
+        default: '200'
 concurrency:
   group: realdash-pages
   cancel-in-progress: false
@@ -31,11 +35,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: HIRA — API authentication and first-page preflight
+        if: inputs.operation == 'location-check-api'
+        env:
+          LOCATION_DATA_KEY: ${{ secrets.LOCATION_DATA_KEY }}
+        run: python location_guard.py check-api
       - name: Verify existing snapshots
         if: inputs.operation == 'location-check'
         run: python location_guard.py verify
       - name: Recover newer verified snapshot from a previous run
-        if: inputs.operation != 'location-check'
+        if: inputs.operation != 'location-check' && inputs.operation != 'location-check-api'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,21 +56,42 @@ jobs:
             unzip -q "$RUNNER_TEMP/location-recovery.zip" -d "$RUNNER_TEMP/location-recovery"
             python location_guard.py restore --inputs "$RUNNER_TEMP/location-recovery"
           fi
+      - name: Restore HIRA page checkpoint
+        if: inputs.operation != 'location-check' && inputs.operation != 'location-check-api'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/location-checkpoint"
+          artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '[.artifacts[] | select(.expired == false and (.name | startswith("hira-checkpoint-")))] | sort_by(.created_at) | reverse | first | .id // empty')
+          if [[ -n "$artifact" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$RUNNER_TEMP/hira-checkpoint.zip"
+            unzip -q "$RUNNER_TEMP/hira-checkpoint.zip" -d "$RUNNER_TEMP/location-checkpoint"
+          fi
       - name: Build current apartment catalog
-        if: inputs.operation != 'location-check'
+        if: inputs.operation != 'location-check' && inputs.operation != 'location-check-api'
         run: python build_apt_index.py --output "$RUNNER_TEMP/location-index"
       - name: Collect and verify independent location data
-        if: inputs.operation != 'location-check'
+        if: inputs.operation != 'location-check' && inputs.operation != 'location-check-api'
         env:
           VWORLD_API_KEY: ${{ secrets.VWORLD_API_KEY }}
           LOCATION_DATA_KEY: ${{ secrets.LOCATION_DATA_KEY }}
           LOCATION_GEOCODE_ALLOWED: ${{ vars.LOCATION_GEOCODE_ALLOWED }}
           BUDGET: ${{ inputs.budget || '100' }}
+          MEDICAL_PAGES: ${{ inputs.medical_pages || '200' }}
         run: |
-          python location_guard.py build --catalog "$RUNNER_TEMP/location-index/catalog.json" --budget "$BUDGET"
+          python location_guard.py build --catalog "$RUNNER_TEMP/location-index/catalog.json" --budget "$BUDGET" --checkpoint "$RUNNER_TEMP/location-checkpoint" --medical-pages "$MEDICAL_PAGES" --medical-seconds 1500
           python location_guard.py verify
+      - name: Backup HIRA page checkpoint
+        if: inputs.operation != 'location-check' && inputs.operation != 'location-check-api' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hira-checkpoint-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/location-checkpoint/
+          retention-days: 7
+          if-no-files-found: ignore
       - name: Backup validated location snapshots
-        if: inputs.operation != 'location-check' && !cancelled()
+        if: inputs.operation != 'location-check' && inputs.operation != 'location-check-api' && !cancelled()
         uses: actions/upload-artifact@v4
         with:
           name: location-snapshot-${{ github.run_id }}-${{ github.run_attempt }}
@@ -69,7 +99,7 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
       - name: Commit location snapshots only
-        if: inputs.operation != 'location-check'
+        if: inputs.operation != 'location-check' && inputs.operation != 'location-check-api'
         id: commit
         run: |
           git config user.name "github-actions[bot]"
@@ -89,3 +119,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run data_pipeline.yml --ref main -f operation=deploy-guard
+      - name: Report medical collection completion (after backup and deployment request)
+        if: inputs.operation != 'location-check' && inputs.operation != 'location-check-api' && !cancelled()
+        run: |
+          python location_guard.py report
