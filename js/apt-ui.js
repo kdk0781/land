@@ -63,6 +63,7 @@ function renderRelated(){
 function renderDetail(){
  if(!primary||!detail)return;safeRange();const {start,end,unknown}=params();if(!start||!end)return;
  result=A.metrics(detail,Number($('area').value),start,end,unknown);const r=result;
+ const consult=$('consult-open');if(consult)consult.href='consult.html?'+new URLSearchParams({id:primary.id,area:$('area').value,from:start,to:end});
  $('apt-name').textContent=primary.name;$('apt-address').textContent=loc(primary);$('kpis').replaceChildren();
  metric('최근 매매가',money(r.latest),r.latestDate?date(r.latestDate)+' · 같은 날 중위가':'정상 매매 기록 없음');
  metric('최근 월평균 전세가',money(r.recentRent?.rent),r.recentRent?A.monthText(r.recentRent.ym)+' · '+fmt(r.recentRent.rentCount)+'건':'독립 전세 집계 없음');

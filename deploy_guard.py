@@ -37,6 +37,7 @@ REQUIRED = (
     'js/deal-core.js', 'js/deal-ui.js', 'css/deal.css',
     'js/alert-core.js', 'js/alert-ui.js', 'css/alert.css', 'js/region-index.js',
     'js/match.html', 'js/match-core.js', 'js/match-ui.js', 'css/match.css',
+    'js/consult.html', 'js/consult-core.js', 'js/consult-ui.js', 'css/consult.css',
 )
 ICONS = ('ico/favicon.ico', 'ico/favicon-32.png', 'ico/apple-touch-icon.png')
 HEX = re.compile(r'[0-9a-f]{64}')
