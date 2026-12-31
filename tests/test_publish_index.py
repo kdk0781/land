@@ -36,7 +36,7 @@ class PublishTests(unittest.TestCase):
                 def get_release(path):return git('show',pointer+':'+path,raw=True)
                 def get_commit(sha):return lambda path:git('show',sha+':'+path,raw=True)
                 self.assertEqual(D.check_backup(get_release,get_commit)['total'],1)
-                self.assertEqual(set(git('ls-tree','-r','--name-only',release['commit']).splitlines()),{'manifest.json',D.CATALOG,D.MARKET,D.MATCH,fixture.shard})
+                self.assertEqual(set(git('ls-tree','-r','--name-only',release['commit']).splitlines()),{'manifest.json',D.CATALOG,D.MARKET,D.MATCH,D.BOUNDARY,D.DIRECTORY,fixture.shard,*release['assets']})
                 # New snapshot must create descendant; immutable old commit remains.
                 c=D.decode(fixture.get(D.CATALOG));c['months'][0][4]='b'*16
                 write(fixture.root,D.CATALOG,c);write(fixture.root,'manifest.json',{'months':[{'month':202612,'source':'molit','count':1,'hash':'b'*16}]})

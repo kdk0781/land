@@ -6,11 +6,8 @@ const node=(tag,text)=>{const x=document.createElement(tag);if(text!=null)x.text
 function displayBoundary(on){$('smart-boundary-panel').hidden=!on;$('smart-legacy-panel').hidden=on;$('smart-restore').hidden=!features.length}
 async function load(){
  try{
-  const q='?smart='+Date.now(),get=async path=>{const r=await fetch('../'+path+q,{cache:'no-store',signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error('HTTP '+r.status);return r};
-  const marker=await (await get('deploy_status.json')).json(),rec=marker.files?.['smart-map/boundaries.json'];if(marker.version!=='3.1'||marker.state!=='artifact-verified'||!rec)throw Error('경계 배포 정보 없음');
-  const raw=await (await get('smart-map/boundaries.json')).arrayBuffer();if(raw.byteLength!==rec.bytes||raw.byteLength>25*1024*1024)throw Error('경계 크기 불일치');const sha=[...new Uint8Array(await crypto.subtle.digest('SHA-256',raw))].map(x=>x.toString(16).padStart(2,'0')).join('');if(sha!==rec.sha256)throw Error('경계 해시 불일치');
-  const p=JSON.parse(new TextDecoder().decode(raw));if(p.schema!==1||p.asOf!=='20260401'||p.state!=='ready'||!Array.isArray(p.features))throw Error('행정경계 준비 대기');
-  const fs=p.features.map(f=>({...f,...S.geometry(f)}));if(fs.filter(f=>!f.gu).length!==17||fs.filter(f=>f.gu).length<200)throw Error('경계 누락');features=fs;displayBoundary(true);$('smart-load-status').textContent='실제 경계 파일 검증 완료 · 2026년 4월 1일 기준';render();
+  const loader=RegionIndex.create(),context=await loader.open(),asset=await loader.asset(context,RegionIndex.BOUND),p=asset.data;if(p.schema!==1||p.asOf!=='20260401'||p.state!=='ready'||!Array.isArray(p.features))throw Error('행정경계 준비 대기');
+  const fs=p.features.map(f=>({...f,...S.geometry(f)}));if(fs.filter(f=>!f.gu).length!==17||fs.filter(f=>f.gu).length<200)throw Error('경계 누락');features=fs;displayBoundary(true);$('smart-load-status').textContent='실제 경계 파일 검증 완료 · '+(asset.source==='backup'?'검증 백업 · ':'')+'2026년 4월 1일 기준';render();
  }catch(e){features=[];displayBoundary(false);$('smart-load-status').textContent='행정경계 미확인 · 기존 대표 위치 지도 사용 ('+e.message+')'}
 }
 function render(){

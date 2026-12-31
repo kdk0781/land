@@ -14,7 +14,7 @@ function match(c,m){
  assert(Array.isArray(c.entries)&&c.entries.length===c.total&&c.entries.every(e=>Array.isArray(e)&&Array.isArray(e[8])&&e[8].length&&e[8].every(a=>typeof a==='number'&&Number.isFinite(a)&&a>0&&a<10000)),'단지 목록 면적 형식 오류');
  assert(JSON.stringify(c.months.map(x=>[x[0],x[1],x[4]]))===JSON.stringify(months(m)),'공개 실거래 자료와 단지 인덱스 버전 불일치');
 }
-function create({fetcher=(...a)=>fetch(...a),cryptoProvider=globalThis.crypto,validateCatalog=()=>{},rawBase=RAW}={}){
+function create({fetcher=(...a)=>fetch(...a),cryptoProvider=globalThis.crypto,validateCatalog=()=>{},rawBase=RAW,cacheProvider=globalThis.caches}={}){
  const contexts=new WeakMap();
  const stamp=()=>String(Date.now());
  async function bytes(url,immutable=false){
@@ -27,14 +27,23 @@ function create({fetcher=(...a)=>fetch(...a),cryptoProvider=globalThis.crypto,va
   assert(cryptoProvider?.subtle,'브라우저 SHA-256 검사 미지원');
   return [...new Uint8Array(await cryptoProvider.subtle.digest('SHA-256',raw))].map(v=>v.toString(16).padStart(2,'0')).join('');
  }
+ async function verifiedBytes(url,expected,immutable=true){
+  assert(/^[a-f0-9]{16}$|^[a-f0-9]{64}$/.test(expected||''),'공개 파일 해시 없음');
+  const key='https://kdk0781.github.io/land/.rd-public-cache/'+expected;let store=null;
+  const valid=async raw=>raw.length>0&&raw.length<=MAX&&(await hash(raw)).startsWith(expected);
+  try{store=await cacheProvider?.open('realdash-index-v351');const hit=await store?.match(key);if(hit){const raw=new Uint8Array(await hit.arrayBuffer());if(await valid(raw))return raw;await store.delete(key)}}catch{}
+  const raw=await bytes(url,immutable);assert(await valid(raw),'공개 파일 해시 불일치');
+  try{if(store){await store.put(key,new Response(raw));const keys=await store.keys();for(const old of keys.slice(0,Math.max(0,keys.length-30)))await store.delete(old)}}catch{}
+  return raw;
+ }
  async function release(manifestRaw,manifest){
   const r=parse(await bytes(rawBase+'realdash-index/release.json?rd='+stamp()));
   assert(r?.schema===1&&r.kind==='realdash-index'&&COMMIT.test(r.commit)&&SHA.test(r.manifestSha)&&SHA.test(r.catalogSha),'복구 포인터 형식 오류');
   assert(await hash(manifestRaw)===r.manifestSha,'백업 자료와 현재 공개 manifest 불일치');
   const base=rawBase+r.commit+'/';
-  const backupManifest=await bytes(base+'manifest.json',true);
+  const backupManifest=await verifiedBytes(base+'manifest.json',r.manifestSha);
   assert(await hash(backupManifest)===r.manifestSha,'백업 manifest 해시 불일치');
-  const raw=await bytes(base+'apt-index/catalog.json',true);
+  const raw=await verifiedBytes(base+'apt-index/catalog.json',r.catalogSha).catch(e=>{if(e.message.includes('해시 불일치'))throw Error('백업 단지 목록 해시 불일치');throw e});
   assert(await hash(raw)===r.catalogSha,'백업 단지 목록 해시 불일치');
   const c=parse(raw);match(c,manifest);validateCatalog(c);
   assert(c.total===r.total&&Object.keys(c.buckets).length===r.shardCount,'백업 단지 수 불일치');
@@ -45,7 +54,11 @@ function create({fetcher=(...a)=>fetch(...a),cryptoProvider=globalThis.crypto,va
   const manifestRaw=await bytes('../manifest.json?rd='+stamp()),manifest=parse(manifestRaw);
   let first;
   try{
-   const catalogRaw=await bytes('../apt-index/catalog.json?rd='+stamp()),c=parse(catalogRaw);
+   let catalogRaw,sha=null;try{const marker=parse(await bytes('../deploy_status.json?rd='+stamp()));
+   if(marker.state==='artifact-verified'&&marker.files?.['manifest.json']?.sha256===await hash(manifestRaw)&&SHA.test(marker.files?.['apt-index/catalog.json']?.sha256||''))sha=marker.files['apt-index/catalog.json'].sha256;
+   }catch{}
+   catalogRaw=sha?await verifiedBytes('../apt-index/catalog.json?sha='+sha,sha):await bytes('../apt-index/catalog.json?rd='+stamp());
+   const c=parse(catalogRaw);
    match(c,manifest);validateCatalog(c);contexts.set(c,{manifestRaw,manifest,catalogRaw,source:'pages',base:'../apt-index/'});return c;
   }catch(e){first=e;}
   try{
@@ -57,7 +70,7 @@ function create({fetcher=(...a)=>fetch(...a),cryptoProvider=globalThis.crypto,va
   const m=SHARD.exec(path),ctx=contexts.get(c);
   assert(m&&ctx&&Object.values(c.buckets).includes(path),'상세 파일 참조 오류');
   async function read(base,immutable){
-   const raw=await bytes(base+path,immutable);
+   const raw=await verifiedBytes(base+path,m[1],immutable);
    assert((await hash(raw)).slice(0,16)===m[1],'거래 파일 해시 불일치');
    const d=parse(raw);assert(d?.schema===1&&d.units&&typeof d.units==='object','자료 형식 오류');return d;
   }
@@ -78,7 +91,7 @@ function create({fetcher=(...a)=>fetch(...a),cryptoProvider=globalThis.crypto,va
   const catSha=await hash(ctx.catalogRaw),manifestSha=await hash(ctx.manifestRaw);
   async function read(base,recordHash,immutable){
    assert(SHA.test(recordHash||''),'추천 인덱스 공개 해시 없음');
-   const raw=await bytes(base+'match.json'+(immutable?'':'?rd='+stamp()),immutable);
+   const raw=await verifiedBytes(base+'match.json'+(immutable?'':'?sha='+recordHash),recordHash,immutable);
    assert(await hash(raw)===recordHash,'추천 인덱스 해시 불일치');
    const d=parse(raw);assert(d.schema===1&&d.catalogSha===catSha&&d.manifestSha===manifestSha,'추천 인덱스 버전 불일치');
    return d;

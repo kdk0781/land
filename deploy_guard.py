@@ -21,6 +21,7 @@ MARKER = 'deploy_status.json'
 CATALOG = 'apt-index/catalog.json'
 from build_market_index import MARKET, validate as validate_market
 from build_match_index import MATCH, build as build_match, validate as validate_match
+from build_region_index import DIRECTORY, REGION, build as build_regions, validate as validate_regions
 from build_smart_boundary import PATH as BOUNDARY, validate as validate_boundary, no_data, write as write_boundary
 REQUIRED = (
     'index.html', '404.html', 'manifest.json', 'js/apt.html', 'js/my.html',
@@ -34,7 +35,7 @@ REQUIRED = (
     'js/map.html', 'js/map-core.js', 'js/map-ui.js', 'css/map-intel.css',
     'js/smart-map-core.js', 'js/smart-map-ui.js', 'js/smart-map-config.js', 'css/smart-map.css',
     'js/deal-core.js', 'js/deal-ui.js', 'css/deal.css',
-    'js/alert-core.js', 'js/alert-ui.js', 'css/alert.css',
+    'js/alert-core.js', 'js/alert-ui.js', 'css/alert.css', 'js/region-index.js',
     'js/match.html', 'js/match-core.js', 'js/match-ui.js', 'css/match.css',
 )
 ICONS = ('ico/favicon.ico', 'ico/favicon-32.png', 'ico/apple-touch-icon.png')
@@ -164,8 +165,9 @@ def seal(root, commit, run_id, attempt):
         if item[2][0]:expected[(item[0],'normal')]=item[2][0]
     require(counts==expected,'월별 분석 건수와 상세 파일 불일치')
     require(set(shards)=={'apt-index/'+p.name for p in (root/'apt-index').glob('detail-*.json')},'사용되지 않는 상세 파일 존재')
-    build_match(root,c,files[CATALOG]['sha256'],files['manifest.json']['sha256'])
+    match_data=build_match(root,c,files[CATALOG]['sha256'],files['manifest.json']['sha256'])
     files[MATCH]=record(local(root,MATCH))
+    for path in build_regions(root,c,match_data):files[path]=record(local(root,path))
     marker={'schema':1,'version':VERSION,'state':'artifact-verified',
         'sourceCommit':commit,'runId':run_id,'attempt':attempt,
         'builtAt':datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -181,7 +183,7 @@ def marker_structure(m):
     require(isinstance(m.get('sourceCommit'),str) and re.fullmatch(r'[0-9a-f]{40}',m['sourceCommit']),'배포 커밋 오류')
     require(isinstance(m.get('runId'),str) and m['runId'].isdigit() and isinstance(m.get('attempt'),str) and m['attempt'].isdigit(),'배포 실행번호 오류')
     files, shards=m.get('files'),m.get('shards')
-    require(isinstance(files,dict) and set(REQUIRED+(CATALOG,MARKET,MATCH,BOUNDARY))<=set(files)<=set(REQUIRED+(CATALOG,MARKET,MATCH,BOUNDARY)+ICONS),'필수 공개 파일 목록 오류')
+    require(isinstance(files,dict) and set(REQUIRED+(CATALOG,MARKET,MATCH,BOUNDARY,DIRECTORY))<=set(files) and all(p in REQUIRED+(CATALOG,MARKET,MATCH,BOUNDARY,DIRECTORY)+ICONS or REGION.fullmatch(p) for p in files),'필수 공개 파일 목록 오류')
     require(isinstance(shards,dict) and 0<len(shards)==m.get('shardCount')<=1024 and all(SHARD.fullmatch(p) for p in shards),'상세 공개 파일 목록 오류')
     for p,r in {**files,**shards}.items():
         require(isinstance(r,dict) and isinstance(r.get('sha256'),str) and HEX.fullmatch(r['sha256']) and type(r.get('bytes')) is int and 0<r['bytes']<=MAX_BYTES,f'배포 파일 해시 형식 오류: {p}')
@@ -224,7 +226,7 @@ def check(get, expected=None, repo=None, sample=8, seed=''):
     m=marker_structure(decode(marker)); files=m['files']; shards=m['shards']
     if repo:
         for p in files:
-            if p in (CATALOG,MARKET,MATCH,BOUNDARY): continue
+            if p in (CATALOG,MARKET,MATCH,BOUNDARY,DIRECTORY) or REGION.fullmatch(p): continue
             require(record(local(repo,p))==files[p],f'최신 저장소 파일과 공개 배포 불일치: {p}')
         for p in ICONS:
             require((repo/p).is_file()==(p in files),f'최신 저장소 ico 상태 불일치: {p}')
@@ -236,13 +238,19 @@ def check(get, expected=None, repo=None, sample=8, seed=''):
     require({'apt-index/'+v for v in catalog['buckets'].values()}==set(shards),'공개 상세 파일 목록 불일치')
     manifest_months(catalog,decode(verified('manifest.json',files['manifest.json'])))
     validate_market(decode(verified(MARKET,files[MARKET])),catalog,files['manifest.json']['sha256'],files[CATALOG]['sha256'])
-    validate_match(decode(verified(MATCH,files[MATCH])),catalog,files[CATALOG]['sha256'],files['manifest.json']['sha256'])
+    match_data=validate_match(decode(verified(MATCH,files[MATCH])),catalog,files[CATALOG]['sha256'],files['manifest.json']['sha256'])
+    directory=decode(verified(DIRECTORY,files[DIRECTORY]))
+    region_paths=[p for p in files if REGION.fullmatch(p)]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        regional=dict(zip(region_paths,pool.map(lambda p:verified(p,files[p]),region_paths)))
+    validate_regions(directory,regional.__getitem__,catalog,match_data)
+    require({r['path'] for r in directory['regions']}=={p for p in files if REGION.fullmatch(p)},'지역 파일 목록 불일치')
     validate_boundary(decode(verified(BOUNDARY,files[BOUNDARY])))
     chosen=sample_shards(shards,seed or m['sourceCommit'],sample)
     def check_one(p):
         raw=verified(p,files[p] if p in files else shards[p])
         if p in shards: verify_shard(raw,p,groups[SHARD.fullmatch(p)[1]])
-    paths=[p for p in files if p not in (CATALOG,MARKET,MATCH,BOUNDARY,'manifest.json')]+chosen
+    paths=[p for p in files if p not in (CATALOG,MARKET,MATCH,BOUNDARY,DIRECTORY,'manifest.json') and not REGION.fullmatch(p)]+chosen
     with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
         list(pool.map(check_one,paths))
     # Marker must still be identical after the multi-request probe; catches concurrent overwrite.
@@ -271,13 +279,15 @@ def repo_urls(repo):
     pages=f'https://{owner}.github.io/' + ('' if name.lower()==owner.lower()+'.github.io' else name+'/')
     return pages,f'https://raw.githubusercontent.com/{repo}/'
 
-def source(path,repo=None):
+def source(path,repo=None,strict=False):
     try:
         m=decode(path.read_bytes())
         require(isinstance(m,dict),'Pages 설정 확인 실패')
     except (ValueError,OSError,TypeError):
         m={}
     t=m.get('build_type')
+    output('source_mode',t if t in ('legacy','workflow') else 'unknown')
+    if strict and t=='legacy':raise ValueError('Pages Source가 Deploy from a branch(legacy)입니다. Settings > Pages > Source를 GitHub Actions로 변경해야 합니다. 검증 백업은 보존됩니다.')
     if t=='legacy':
         print('::warning::Pages API가 브랜치 배포(legacy)를 보고함. 인덱스 백업은 계속하며 공식 배포 결과로 최종 판단합니다.')
     elif t!='workflow':
@@ -303,7 +313,17 @@ def check_backup(get_release,get_commit,repo=None,sample=8):
     market=get(MARKET);require(digest(market)==release.get('marketSha'),'백업 시장 인덱스 해시 오류')
     validate_market(decode(market),c,digest(mr),digest(cr))
     match=get(MATCH);require(digest(match)==release.get('matchSha'),'백업 SMART MATCH 해시 오류')
-    validate_match(decode(match),c,digest(cr),digest(mr))
+    match_data=validate_match(decode(match),c,digest(cr),digest(mr))
+    assets=release.get('assets');require(isinstance(assets,dict) and DIRECTORY in assets and BOUNDARY in assets and all(p in (DIRECTORY,BOUNDARY) or REGION.fullmatch(p) for p in assets),'백업 신규 파일 목록 오류')
+    def asset(p):
+        raw=get(p);require(digest(raw)==assets.get(p),'백업 파일 해시 오류: '+p);return raw
+    validate_boundary(decode(asset(BOUNDARY)))
+    directory=decode(asset(DIRECTORY))
+    regional_paths=[p for p in assets if REGION.fullmatch(p)]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        regional=dict(zip(regional_paths,pool.map(asset,regional_paths)))
+    validate_regions(directory,regional.__getitem__,c,match_data)
+    require({r['path'] for r in directory['regions']}=={p for p in assets if REGION.fullmatch(p)},'백업 지역 파일 목록 오류')
     paths=['apt-index/'+p for p in c['buckets'].values()]
     chosen=sample_shards(paths,commit+str(int(time.time())//1800),sample)
     def test(p):verify_shard(get(p),p,groups[SHARD.fullmatch(p)[1]])
@@ -331,14 +351,14 @@ def summary(message):
 def cli():
     p=argparse.ArgumentParser();sub=p.add_subparsers(dest='cmd',required=True)
     s=sub.add_parser('seal');s.add_argument('--root',type=Path,required=True);s.add_argument('--commit',required=True);s.add_argument('--run-id',required=True);s.add_argument('--attempt',required=True)
-    s=sub.add_parser('source');s.add_argument('--metadata',type=Path,required=True);s.add_argument('--repository')
+    s=sub.add_parser('source');s.add_argument('--metadata',type=Path,required=True);s.add_argument('--repository');s.add_argument('--strict',action='store_true')
     s=sub.add_parser('probe');s.add_argument('--base-url',required=True);s.add_argument('--expected');s.add_argument('--repo',type=Path);s.add_argument('--attempts',type=int,default=1);s.add_argument('--delay',type=int,default=15);s.add_argument('--stable',type=int,default=0)
     s=sub.add_parser('probe-backup');s.add_argument('--repository',required=True);s.add_argument('--repo',type=Path);s.add_argument('--attempts',type=int,default=3);s.add_argument('--delay',type=int,default=15)
     a=p.parse_args()
     try:
         if a.cmd=='seal':
             h=seal(a.root,a.commit,a.run_id,a.attempt);output('marker_sha',h);output('source_sha',a.commit);summary('배포 전 필수 파일 및 전체 단지 상세 파일 검증 완료.')
-        elif a.cmd=='source':output('base_url',source(a.metadata,a.repository))
+        elif a.cmd=='source':output('base_url',source(a.metadata,a.repository,a.strict))
         elif a.cmd=='probe-backup':
             r=probe_backup(a.repository,a.repo,a.attempts,a.delay);summary(f'독립 백업 공개 검사 성공 · {r["total"]:,}개 단지. Pages 본 경로의 성공과는 별개.')
         else:

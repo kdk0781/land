@@ -33,6 +33,17 @@ class GuardTests(unittest.TestCase):
     def test_match_hash_mismatch(self):
         write(self.root,D.MATCH,b"changed")
         with self.assertRaisesRegex(ValueError,"해시/크기"):D.check(self.get,self.sha)
+    def test_region_404(self):
+        path=D.decode(self.get(D.DIRECTORY))['regions'][0]['path']
+        def get(p):
+            if p==path:raise ValueError('HTTP 404: '+p)
+            return self.get(p)
+        with self.assertRaisesRegex(ValueError,'HTTP 404'):D.check(get,self.sha)
+    def test_boundary_404(self):
+        def get(p):
+            if p==D.BOUNDARY:raise ValueError('HTTP 404: '+p)
+            return self.get(p)
+        with self.assertRaisesRegex(ValueError,'HTTP 404'):D.check(get,self.sha)
     def test_catalog_404(self):
         def get(p):
             if p==D.CATALOG:raise ValueError('HTTP 404: '+p)
@@ -81,6 +92,7 @@ class GuardTests(unittest.TestCase):
         p=self.root/'source.json'
         write(self.root,'source.json',{'html_url':'https://example.test/site/','build_type':'legacy'})
         self.assertEqual(D.source(p),'https://example.test/site/')
+        with self.assertRaisesRegex(ValueError,'GitHub Actions'):D.source(p,strict=True)
         write(self.root,'source.json',{'html_url':'https://example.test/site/','build_type':'workflow'})
         self.assertEqual(D.source(p),'https://example.test/site/')
         write(self.root,'source.json',{'html_url':'https://example.test/site/'})

@@ -24,7 +24,7 @@ const wait=async()=>{for(let i=0;i<100;i++){if(elems.results.children.length===2
  vm.runInContext(fs.readFileSync('js/my-core.js','utf8'),ctx);
  vm.runInContext(fs.readFileSync('js/index-recovery.js','utf8'),ctx);
  vm.runInContext(fs.readFileSync('js/apt-ui.js','utf8'),ctx);
- await wait();assert.deepEqual(requests,fallback?['manifest.json','catalog.json','release.json','manifest.json','catalog.json']:['manifest.json','catalog.json']);if(fallback)assert.match(elems['index-status'].textContent,/복구 경로/);assert.equal(elems.results.children.length,2);
+ await wait();assert.deepEqual(requests,fallback?['manifest.json','deploy_status.json','catalog.json','release.json','manifest.json','catalog.json']:['manifest.json','deploy_status.json','catalog.json']);if(fallback)assert.match(elems['index-status'].textContent,/복구 경로/);assert.equal(elems.results.children.length,2);
  await elems.results.children[0].children[0].onclick();assert.equal(elems.detail.hidden,false);assert.equal(elems.kpis.children.length,9);assert.match(text(elems.kpis),/9.00억/);assert.match(text(elems.kpis),/6.00억/);
  elems['my-save'].onclick();assert.match(elems['my-save'].textContent,/관심 해제/);assert.match(elems['my-open'].href,/my.html/);assert.equal(JSON.parse(saved).favorites.length,1);assert.equal(JSON.parse(saved).recent.length,1);
  await elems['add-primary'].onclick();assert.match(text(elems.compare),/단지A/);await elems.results.children[1].children[1].onclick();assert.match(text(elems.compare),/단지B/);assert.equal(requests.filter(x=>x.startsWith('detail-')).length,2);
