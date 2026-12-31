@@ -48,7 +48,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || github.event.schedule == '11 1,7,13,19 * * *'
         run: python recovery_target.py
       - name: Queue recovery only when collection and deployment are idle
-        if: steps.probe.outcome == 'failure' || steps.backup_probe.outcome == 'failure' || steps.december.outputs.pending == 'true'
+        if: (steps.probe.outcome == 'failure' && steps.source.outputs.source_mode != 'legacy') || steps.backup_probe.outcome == 'failure' || steps.december.outputs.pending == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           DECEMBER_PENDING: ${{ steps.december.outputs.pending }}
