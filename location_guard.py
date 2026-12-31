@@ -1,5 +1,5 @@
 """Independent location snapshots. No modification of transaction data."""
-import xml.etree.ElementTree as ET
+import location_hira as H
 import argparse, csv, datetime, hashlib, io, json, math, os, re, shutil, tempfile, time
 from pathlib import Path
 from urllib.request import urlopen, Request
@@ -110,27 +110,6 @@ def normalize(k,raw,cat):
                 out.append(dict(id=key,name=name,lat=a,lon=b,extra=extra))
         except (ValueError,KeyError,TypeError): rejected+=1
     return out,rejected
-def hira():
-    key=os.environ.get('LOCATION_DATA_KEY','')
-    require(key,'공공데이터 키 필요')
-    rows=[]; total=None; page=1; seen=set()
-    while True:
-        query=urlencode({'ServiceKey':key,'numOfRows':500,'pageNo':page})
-        root=ET.fromstring(download('https://apis.data.go.kr/B551182/hospInfoServicev2/getHospBasisList?'+query))
-        require(root.findtext('./header/resultCode') in ('00','0'),'병원 API 응답 오류')
-        n=int(root.findtext('./body/totalCount','0'))
-        require(n>0 and (total is None or n==total),'병원 API 건수 불일치')
-        total=n; items=root.findall('./body/items/item')
-        require(items,'병원 API 빈 페이지')
-        for it in items:
-            ident=it.findtext('ykiho')
-            require(ident and ident not in seen,'병원 API 중복/페이지 오류');seen.add(ident)
-            rows.append({'name':it.findtext('yadmNm',''),'lat':it.findtext('YPos') or it.findtext('yPos',''),'lon':it.findtext('XPos') or it.findtext('xPos',''),'extra':it.findtext('clCdNm','')})
-        if len(rows)>=total: break
-        page+=1;require(page<=1000,'병원 API 페이지 한도')
-    require(len(rows)==total,'병원 API 페이지 누락')
-    b=io.StringIO();w=csv.DictWriter(b,fieldnames=['name','lat','lon','extra']);w.writeheader();w.writerows(rows)
-    return b.getvalue().encode()
 def geocode(cat,existing,budget):
     key=os.environ.get('VWORLD_API_KEY','')
     if not key or os.environ.get('LOCATION_GEOCODE_ALLOWED')!='true': return existing,0,0
@@ -173,7 +152,7 @@ def stage(source,out):
     out.mkdir(parents=True,exist_ok=True)
     try: m=manifest(source)
     except Exception: m={'schema':1,'sources':{},'state':'invalid'}
-    clean={'schema':1,'sources':{},'attemptedAt':m.get('attemptedAt'),'status':m.get('status',{}),'catalogCount':m.get('catalogCount')}
+    clean={'schema':1,'sources':{},'attemptedAt':m.get('attemptedAt'),'status':m.get('status',{}),'catalogCount':m.get('catalogCount'),'diagnostics':m.get('diagnostics',{})}
     for k in KINDS:
         s=m['sources'].get(k)
         if not s: continue
@@ -184,20 +163,28 @@ def stage(source,out):
         except Exception: clean['status'][k]='invalid'
     dump(out/'manifest.json',clean)
     return clean
-def build(root,inputs,config,cat,budget):
+def build(root,inputs,config,cat,budget,checkpoint=None,medical_pages=200,medical_seconds=1500):
     conf=read(config) if config.exists() else {}; root.mkdir(parents=True,exist_ok=True)
+    checkpoint=Path(checkpoint) if checkpoint is not None else root.parent/'location-checkpoint'
     with tempfile.TemporaryDirectory(dir=root.parent) as td:
         t=Path(td); prior=stage(root,t/'prior'); work=t/'new';work.mkdir()
-        result={'schema':1,'sources':{},'status':{},'attemptedAt':now(),'catalogCount':len(cat)}
+        result={'schema':1,'sources':{},'status':{},'attemptedAt':now(),'catalogCount':len(cat),'diagnostics':{}};consume_medical=False
         for k in KINDS:
-            old=prior['sources'].get(k); entry=conf.get(k,{})
+            old=prior['sources'].get(k); entry=conf.get(k,{}); api=False
             try:
                 p=inputs/(k+('.geojson' if k=='zones' else '.csv'))
                 url=entry.get('url','');api=k=='medical' and entry.get('api')=='hira';rows=[];rejected=0;source='';extra={}
                 if p.exists() or url or api:
-                    require(entry.get('allowPublish') is True,'공개 허용 설정 필요')
-                    raw=p.read_bytes() if p.exists() else hira() if api else download(url.replace('{serviceKey}',quote(os.environ.get('LOCATION_DATA_KEY',''),safe='')))
-                    rows,rejected=normalize(k,raw,cat);source=str(entry.get('source',k))[:120]
+                    if entry.get('allowPublish') is not True:
+                        if api:raise H.HiraError('publish-disabled')
+                        raise ValueError('공개 허용 설정 필요')
+                    if api and not p.exists():
+                        rows,rejected,diag=H.collect(checkpoint,entry,max_pages=medical_pages,max_seconds=medical_seconds)
+                        result['diagnostics'][k]=diag
+                    else:
+                        raw=p.read_bytes() if p.exists() else download(url.replace('{serviceKey}',quote(os.environ.get('LOCATION_DATA_KEY',''),safe='')))
+                        rows,rejected=normalize(k,raw,cat)
+                    source=str(entry.get('source',k))[:120]
                     require(rows and rejected/(len(rows)+rejected)<=min(.05,max(0,float(entry.get('maxRejectedFraction',0)))),'누락 또는 잘못된 행: 정규화 원본 확인')
                     if k=='apartments' and old:
                         merged={r['id']:r for r in file_records(t/'prior',k) if r['id'] in cat and r['address']==' '.join(cat[r['id']][1:4]+[cat[r['id']][5]])}
@@ -212,13 +199,21 @@ def build(root,inputs,config,cat,budget):
                     raise LookupError('not-configured')
                 extra['nationwideDeclared']=entry.get('nationwide') is True and rejected==0 if k!='apartments' else False
                 s=save_kind(work,k,rows,source,rejected,extra)
-                if old and s['count']<old['count']*.95 and not entry.get('allowShrink'): raise ValueError('급감 감지')
+                if old and s['count']<old['count']*.95 and not entry.get('allowShrink'):
+                    if api:raise H.HiraError('shrink',progress=result['diagnostics'].get(k,{}))
+                    raise ValueError('급감 감지')
                 result['sources'][k]=s;result['status'][k]='partial' if extra.get('failed') or extra.get('pending') or rejected else 'ok'
+                if api and not p.exists(): consume_medical=True
             except Exception as e:
                 if (work/k).exists(): shutil.rmtree(work/k)
+                result['sources'].pop(k,None)
                 if old:
                     shutil.copytree(t/'prior'/k,work/k);result['sources'][k]=old
-                result['status'][k]='cached' if old else ('not-configured' if isinstance(e,LookupError) else 'failed')
+                result['status'][k]='cached' if old else ('not-configured' if isinstance(e,LookupError) else 'in-progress' if isinstance(e,H.HiraError) and e.code=='budget' else 'failed')
+                if api:
+                    diag=e.diagnostic() if isinstance(e,H.HiraError) else H.HiraError('internal').diagnostic()
+                    result['diagnostics'][k]=diag
+                    print('HIRA diagnostic '+json.dumps(diag,ensure_ascii=False),flush=True)
             print(k,result['status'][k],result['sources'].get(k,{}).get('count',0))
         dump(work/'manifest.json',result)
         # Commit only validated snapshots; previous Git state and workflow artifact are recovery checkpoints.
@@ -226,11 +221,22 @@ def build(root,inputs,config,cat,budget):
             if (root/k).exists(): shutil.rmtree(root/k)
             if (work/k).exists(): shutil.move(work/k,root/k)
         os.replace(work/'manifest.json',root/'manifest.json')
+        if consume_medical:
+            try:H.consumed(checkpoint)
+            except OSError:print('HIRA checkpoint completion marker unavailable; snapshot preserved',flush=True)
     return result
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('mode',choices=['build','stage','verify','restore']);p.add_argument('--root',default='location-data');p.add_argument('--output',default='_site/location-data');p.add_argument('--inputs',default='location-input');p.add_argument('--config',default='location-sources.json');p.add_argument('--catalog',default='_site/apt-index/catalog.json');p.add_argument('--budget',type=int,default=100);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('mode',choices=['build','stage','verify','restore','check-api','report']);p.add_argument('--root',default='location-data');p.add_argument('--output',default='_site/location-data');p.add_argument('--inputs',default='location-input');p.add_argument('--config',default='location-sources.json');p.add_argument('--catalog',default='_site/apt-index/catalog.json');p.add_argument('--budget',type=int,default=100);p.add_argument('--checkpoint',default='location-checkpoint');p.add_argument('--medical-pages',type=int,default=200);p.add_argument('--medical-seconds',type=int,default=1500);a=p.parse_args()
     root=Path(a.root)
-    if a.mode=='build': build(root,Path(a.inputs),Path(a.config),catalogs(Path(a.catalog)),max(0,min(500,a.budget)))
+    if a.mode=='build': build(root,Path(a.inputs),Path(a.config),catalogs(Path(a.catalog)),max(0,min(500,a.budget)),Path(a.checkpoint),max(1,min(1500,a.medical_pages)),max(30,min(2400,a.medical_seconds)))
+    elif a.mode=='check-api':
+        d=H.check();print('HIRA preflight '+json.dumps(d,ensure_ascii=False),flush=True)
+        raise SystemExit(0 if d['code']=='ok' else 2)
+    elif a.mode=='report':
+        m=manifest(root);d=m.get('diagnostics',{}).get('medical',{});conf=read(Path(a.config)) if Path(a.config).exists() else {}
+        print('LOCATION GUARD: '+json.dumps({'status':m.get('status',{}),'medical':d},ensure_ascii=False),flush=True)
+        if conf.get('medical',{}).get('api')=='hira' and (m.get('status',{}).get('medical') not in ('ok','partial') or d.get('code') not in (None,'ok')):
+            raise SystemExit(2)
     elif a.mode=='stage': stage(root,Path(a.output))
     elif a.mode=='restore':
         backup=Path(a.inputs);m=manifest(backup);old=manifest(root)

@@ -153,3 +153,7 @@ Pages 경로의 검색·경계가 실패하면 동일 manifest/검증 SHA의 독
 ## v3.7 SMART LOCATION
 
 신규 설치 및 API 설정: [LOCATION_API_SETUP.md](LOCATION_API_SETUP.md). 기존 실거래 및 ico 유지, 입지 원본은 별도 파이프라인입니다.
+
+## v3.7.1 LOCATION API RECOVERY
+
+[의료 API 복구·진단 가이드](LOCATION_API_RECOVERY.md) — 기존 설정 유지.
