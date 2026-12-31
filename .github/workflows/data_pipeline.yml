@@ -143,6 +143,11 @@ jobs:
       - name: Validate source and optional unit tests
         run: |
           python -m py_compile fetch_data.py update_all.py recovery_journal.py recovery_backup.py smart_validation.py data_integrity.py build_apt_index.py build_market_index.py build_match_index.py build_region_index.py build_smart_boundary.py deploy_guard.py publish_index.py recovery_target.py
+          node --check js/consult-core.js
+          node --check js/consult-ui.js
+          node tests/test_consult.cjs
+          node tests/test_consult_ui.cjs
+          RD_TEST_BACKUP=1 node tests/test_consult_ui.cjs
           node --check js/deal-core.js
           node --check js/deal-ui.js
           node tests/test_deal.cjs
