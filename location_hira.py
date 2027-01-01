@@ -31,6 +31,7 @@ MESSAGES={
  'shrink':'이전 정상 원본 대비 유효 의료기관 건수가 5% 이상 감소했습니다.',
  'region-mismatch':'시·도 필터 응답이 요청 지역과 일치하지 않습니다.',
  'regional-incomplete':'지역별 수집이 진행 중입니다. 검증된 지역부터 보존합니다.',
+ 'identity-mismatch':'전국 원본과 지역별 기관 ID 집합이 일치하지 않습니다. 공개를 보류합니다.',
  'internal':'수집 또는 파일 검증 중 내부 오류가 발생했습니다.'
 }
 class HiraError(Exception):
@@ -66,7 +67,7 @@ def fetch_xml(key,page,size,region=None):
     if region:params['sidoCd']=region
     url=ENDPOINT+'?'+urlencode(params)
     try:
-        with build_opener(NoRedirect()).open(Request(url,headers={'User-Agent':'RealDash-Location/3.7.2','Accept':'application/xml,text/xml'}),timeout=45) as f:
+        with build_opener(NoRedirect()).open(Request(url,headers={'User-Agent':'RealDash-Location/3.7.3','Accept':'application/xml,text/xml'}),timeout=45) as f:
             raw=f.read(MAX_BODY+1)
     except HTTPError as e:
         status=e.code
@@ -89,13 +90,21 @@ def classify(code):
     if code=='03':return 'empty'
     return 'api-error'
 # Common public-data error 22 = limited number of service requests (quota).
-def parse(raw,page,size,region=None):
+def parse(raw,page,size,region=None,allow_empty=False):
     try:
         root=ET.fromstring(raw)
         for el in root.iter():el.tag=el.tag.rsplit('}',1)[-1]
         reason=root.findtext('.//returnReasonCode')
         code=(root.findtext('./header/resultCode') or reason or root.findtext('.//resultCode') or '').strip()
         if not code:raise HiraError('response-format',page=page)
+        # A regional no-data response is only a candidate, never proof of coverage.
+        # Reject contradictory bodies and all nationwide empty responses.
+        if allow_empty and region and page==1:
+            b=root.find('./body')
+            if b is None and code=='03' and not root.findall('.//item'):return 0,[]
+            if b is not None and code in ('00','0','0000','03'):
+                count=b.findtext('totalCount')
+                if count is not None and int(count)==0 and not b.findall('.//item') and int(b.findtext('pageNo','1'))==1:return 0,[]
         if code not in ('00','0','0000'):
             raise HiraError(classify(code),code,page)
         body=root.find('./body')
@@ -234,7 +243,7 @@ def _collect_legacy(root,entry,fetch=fetch_xml,sleep=time.sleep,max_pages=200,ma
         e.progress={**progress(),**e.progress};raise
 
 def consumed(root):
-    for p in (Path(root)/'meta.json',Path(root)/'regional'/'run.json',*(Path(root)/'regional').glob('[0-9]*/meta.json')):
+    for p in (Path(root)/'meta.json',Path(root)/'regional'/'run.json',Path(root)/'regional'/'national-audit'/'meta.json',*(Path(root)/'regional').glob('[0-9]*/meta.json')):
         if p.exists():
             m=load(p);m['state']='consumed';atomic(p,m)
 

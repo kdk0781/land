@@ -8,7 +8,7 @@ def usable(root):
     if H.checkpoint_progress(root):return True
     base=root/'regional';r=R.read_run(base)
     if r.get('state')=='collecting':
-        return any(H.checkpoint_progress(base/c) for c in R.REGIONS)
+        return bool(H.checkpoint_progress(base/'national-audit')) or any(H.checkpoint_progress(base/c) for c in R.REGIONS)
     # A consumed marker from a successful snapshot must prevent restoration
     # of a stale earlier collecting artifact.
     try:
