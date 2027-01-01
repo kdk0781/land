@@ -1,0 +1,11 @@
+const assert=require('assert/strict'),G=require('../js/new-month-guard');
+assert.deepEqual(G.count('보유 256 / 256 · 복구 대상 43760, 46830 252/256'),[252,256]);
+assert.equal(G.count('미확인'),null);assert.equal(G.count('보유 256 / 256'),null);assert.equal(G.count('257/256'),null);
+assert.equal(G.kstMonth(new Date('2026-12-31T15:01:00Z')),'2027-01');
+const c={'2026-12':[[252,256],[256,256]],'2027-01':[[0,256],[87,256]]},v={'2026-12':[[252,256],[256,256]],'2027-01':[[0,256],[63,256]]};
+let r=G.summarize(c,v,'2027-01','2026-12');
+assert.deepEqual(r.past,[[252,256],[256,256],[252,256],[256,256]]);assert.deepEqual(r.needs,['2026-12']);assert.deepEqual(r.fresh,[[0,256],[87,256],[0,256],[63,256]]);
+assert.equal(G.summarize(c,v,'2027-01','2026-11').incomplete,true);
+v['2026-12'][0]=[252,252];assert.equal(G.summarize(c,v,'2027-01','2026-12').incomplete,true);
+assert.equal(G.summarize({'2026-12':c['2026-12']},{'2026-12':[[252,256],[256,256]]},'2027-01','2026-12').pastIncomplete,false);
+console.log('NEW MONTH GUARD split, missing month, denominator and KST boundary PASS');

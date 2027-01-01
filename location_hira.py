@@ -29,6 +29,8 @@ MESSAGES={
  'coordinates':'정상 좌표 비율이 설정 기준을 충족하지 못했습니다.',
  'publish-disabled':'공개 자료 이용 허용 설정을 확인하세요.',
  'shrink':'이전 정상 원본 대비 유효 의료기관 건수가 5% 이상 감소했습니다.',
+ 'region-mismatch':'시·도 필터 응답이 요청 지역과 일치하지 않습니다.',
+ 'regional-incomplete':'지역별 수집이 진행 중입니다. 검증된 지역부터 보존합니다.',
  'internal':'수집 또는 파일 검증 중 내부 오류가 발생했습니다.'
 }
 class HiraError(Exception):
@@ -58,11 +60,13 @@ def key_value():
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 
-def fetch_xml(key,page,size):
+def fetch_xml(key,page,size,region=None):
     """One HTTPS call. Do not expose URL, exception string or server freeform text."""
-    url=ENDPOINT+'?'+urlencode({'ServiceKey':key,'pageNo':page,'numOfRows':size})
+    params={'ServiceKey':key,'pageNo':page,'numOfRows':size}
+    if region:params['sidoCd']=region
+    url=ENDPOINT+'?'+urlencode(params)
     try:
-        with build_opener(NoRedirect()).open(Request(url,headers={'User-Agent':'RealDash-Location/3.7.1','Accept':'application/xml,text/xml'}),timeout=30) as f:
+        with build_opener(NoRedirect()).open(Request(url,headers={'User-Agent':'RealDash-Location/3.7.2','Accept':'application/xml,text/xml'}),timeout=45) as f:
             raw=f.read(MAX_BODY+1)
     except HTTPError as e:
         status=e.code
@@ -85,7 +89,7 @@ def classify(code):
     if code=='03':return 'empty'
     return 'api-error'
 # Common public-data error 22 = limited number of service requests (quota).
-def parse(raw,page,size):
+def parse(raw,page,size,region=None):
     try:
         root=ET.fromstring(raw)
         for el in root.iter():el.tag=el.tag.rsplit('}',1)[-1]
@@ -104,6 +108,7 @@ def parse(raw,page,size):
         if len(items)>size:raise HiraError('page-mismatch',page=page)
         rows=[];seen=set()
         for item in items:
+            if region and (item.findtext('sidoCd') or '').strip()!=region:raise HiraError('region-mismatch',page=page)
             ident=(item.findtext('ykiho') or '').strip()
             if not ident:raise HiraError('response-format',page=page)
             hid=hashlib.sha256(ident.encode()).hexdigest()[:24]
@@ -144,14 +149,20 @@ def coordinate_ok(r):
 
 def check(fetch=fetch_xml,sleep=time.sleep):
     try:
-        t,s,r=preflight(key_value(),fetch,sleep,500)
+        t,s,r=preflight(key_value(),fetch,sleep,10)
         return {'code':'ok','message':'API 연결·인증 및 첫 페이지 응답 확인 완료','expectedRecords':t,'pageSize':s,'firstPageRows':len(r),'firstPageValidCoordinates':sum(coordinate_ok(v) for v in r),'firstPageRejectedCoordinates':sum(not coordinate_ok(v) for v in r)}
     except HiraError as e:return e.diagnostic()
 
 def membership(rows):return digest(sorted(r['id'] for r in rows))
 def fresh(root,total,size,first):
-    if root.exists():shutil.rmtree(root)
-    root.mkdir(parents=True)
+    root.mkdir(parents=True,exist_ok=True)
+    # Preserve the preceding generation locally and in the next artifact.
+    if (root/'meta.json').exists():
+        prior=root/'previous'
+        if prior.exists():shutil.rmtree(prior)
+        prior.mkdir()
+        for p in [root/'meta.json',*root.glob('page-*.json')]:
+            if p.is_file():shutil.move(p,prior/p.name)
     m={'schema':SCHEMA,'startedAt':iso(),'total':total,'size':size,'firstHash':membership(first),'pages':{},'state':'collecting'}
     atomic(root/'meta.json',m);return m
 def restore(root,total,size,first):
@@ -181,9 +192,11 @@ def store_page(root,m,n,rs):
     atomic(root/f'page-{n:04d}.json',rs)
     m['pages'][str(n)]=digest(rs);atomic(root/'meta.json',m)
 
-def collect(root,entry,fetch=fetch_xml,sleep=time.sleep,max_pages=200,max_seconds=1500):
+def _collect_legacy(root,entry,fetch=fetch_xml,sleep=time.sleep,max_pages=200,max_seconds=1500):
     key=key_value();start=time.monotonic();root=Path(root)
-    total,size,first=preflight(key,fetch,sleep,max(100,min(1000,int(entry.get('pageSize',500)))))
+    try:total,size,first=preflight(key,fetch,sleep,max(100,min(1000,int(entry.get('pageSize',500)))))
+    except HiraError as e:
+        e.progress={**checkpoint_progress(root),**e.progress};raise
     n=math.ceil(total/size);m,pages,seen=restore(root,total,size,first)
     def progress():return {'completedPages':len(pages),'expectedPages':n,'collectedRecords':len(seen),'expectedRecords':total}
     fetched=0
@@ -221,6 +234,35 @@ def collect(root,entry,fetch=fetch_xml,sleep=time.sleep,max_pages=200,max_second
         e.progress={**progress(),**e.progress};raise
 
 def consumed(root):
-    p=Path(root)/'meta.json'
-    if p.exists():
-        m=load(p);m['state']='consumed';atomic(p,m)
+    for p in (Path(root)/'meta.json',Path(root)/'regional'/'run.json',*(Path(root)/'regional').glob('[0-9]*/meta.json')):
+        if p.exists():
+            m=load(p);m['state']='consumed';atomic(p,m)
+
+# A failed preflight must not erase progress. Verify each recorded page locally,
+# independently of the API; this is saved progress, not fresh source verification.
+def checkpoint_progress(root):
+    try:
+        root=Path(root);m=load(root/'meta.json')
+        if m.get('schema')!=SCHEMA or m.get('state')!='collecting':return {}
+        total,size=int(m['total']),int(m['size']);n=math.ceil(total/size)
+        if total<=0 or size<=0 or n>MAX_PAGES:return {}
+        ids=set();count=0
+        for p,sha in m['pages'].items():
+            num=int(p)
+            if str(num)!=p or not 1<=num<=n:return {}
+            rs=load(root/f'page-{num:04d}.json')
+            if not isinstance(rs,list) or len(rs)!=min(size,total-(num-1)*size) or digest(rs)!=sha:return {}
+            if any(not isinstance(r,dict) or set(r)!={'id','name','lat','lon','extra'} or not re.fullmatch('[0-9a-f]{24}',r.get('id','')) for r in rs):return {}
+            current={r['id'] for r in rs}
+            if len(current)!=len(rs) or current&ids:return {}
+            ids.update(current);count+=1
+        return {'completedPages':count,'expectedPages':n,'collectedRecords':len(ids),'expectedRecords':total,'checkpointOnly':True}
+    except (OSError,ValueError,TypeError,KeyError,ZeroDivisionError):return {}
+
+def collect(root,entry,fetch=fetch_xml,sleep=time.sleep,max_pages=200,max_seconds=1500):
+    # Test/custom fetches retain the original nationwide contract. Real runs
+    # resume that checkpoint first; the separate regional collector is a fallback.
+    if fetch is not fetch_xml:
+        return _collect_legacy(root,entry,fetch,sleep,max_pages,max_seconds)
+    import location_regional as R
+    return R.recover(Path(root),entry,fetch,sleep,max_pages,max_seconds)

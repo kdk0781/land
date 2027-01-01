@@ -209,9 +209,14 @@ def build(root,inputs,config,cat,budget,checkpoint=None,medical_pages=200,medica
                 result['sources'].pop(k,None)
                 if old:
                     shutil.copytree(t/'prior'/k,work/k);result['sources'][k]=old
-                result['status'][k]='cached' if old else ('not-configured' if isinstance(e,LookupError) else 'in-progress' if isinstance(e,H.HiraError) and e.code=='budget' else 'failed')
+                result['status'][k]='cached' if old else ('not-configured' if isinstance(e,LookupError) else 'in-progress' if isinstance(e,H.HiraError) and e.code in ('budget','regional-incomplete') else 'failed')
                 if api:
                     diag=e.diagnostic() if isinstance(e,H.HiraError) else H.HiraError('internal').diagnostic()
+                    previous=prior.get('diagnostics',{}).get(k,{})
+                    if not any(x in diag for x in ('collectedRecords','regionalRecords')) and previous.get('collectedRecords'):
+                        diag['lastReportedRecords']=previous['collectedRecords']
+                        diag['lastReportedExpectedRecords']=previous.get('expectedRecords')
+                        diag['lastReportedPages']=previous.get('completedPages')
                     result['diagnostics'][k]=diag
                     print('HIRA diagnostic '+json.dumps(diag,ensure_ascii=False),flush=True)
             print(k,result['status'][k],result['sources'].get(k,{}).get('count',0))

@@ -1,0 +1,10 @@
+.rd-month-guard { margin-block: 1rem; }
+.rd-month-guard h3 { margin: 0 0 .75rem; }
+.rd-month-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap: .75rem; }
+.rd-month-card { padding: .85rem 1rem; border:1px solid var(--line, #a0a9b866); border-radius:12px; }
+.rd-month-card h4 { margin:0 0 .55rem; font-size: .95rem; }
+.rd-month-card p { margin:.35rem 0; font-variant-numeric: tabular-nums; line-height:1.5; overflow-wrap:anywhere; }
+.rd-month-complete { font-weight: 600; }
+.rd-month-pending { font-weight: 700; text-decoration: underline dotted; text-underline-offset:.2em; }
+.rd-month-guard > p { margin-block:.75rem 0; }
+@media(max-width:640px){.rd-month-grid{grid-template-columns:1fr}.rd-month-card{padding:.75rem}}

@@ -1,3 +1,7 @@
+# RealDash — v3.7.2 LOCATION RECOVERY & NEW MONTH GUARD
+
+최신 설치 및 운영 순서는 [LOCATION_RECOVERY_NEW_MONTH.md](LOCATION_RECOVERY_NEW_MONTH.md)를 확인하세요. 기존 운영 데이터와 ico 폴더를 삭제하지 않습니다.
+
 # RealDash — v3.6 SMART CONSULT
 
 전국 아파트 매매·전세 실거래 분석 · GitHub Pages · 공공 API 수집/검증/복구.
