@@ -25,6 +25,9 @@ on:
       - build_smart_boundary.py
       - 'smart-map-seed/**'
       - location_guard.py
+      - location_hira.py
+      - location_regional.py
+      - location_checkpoint.py
       - deploy_guard.py
       - publish_index.py
       - recovery_target.py
@@ -34,12 +37,13 @@ on:
   schedule:
     - cron: '17 * * * *' # 매시간 매매
     - cron: '43 18 * * *' # 매일 03:43 KST: 매매/전세/과거월 복구
+    - cron: '11 5 1-7 * *' # 월초 1~7일 14:11 KST: 직전 월 재검증
   workflow_dispatch:
     inputs:
       operation:
-        description: 'check-api=인증 / fast=이번달 매매 / collect=최근 수집 / backfill=기간 복구 / repair=DATA INTEGRITY (누락·검증 대기) / sanitize-recover=12월 누락·검증 복구 + 면적 검증 배포 / deploy=기존자료 배포 / deploy-guard=수집 없이 배포·인덱스 복구'
+        description: 'check-api=인증 / fast=이번달 매매 / collect=최근 수집 / backfill=기간 복구 / repair=DATA INTEGRITY (누락·검증 대기) / sanitize-recover=12월 누락·검증 복구 + 면적 검증 배포 / new-month-repair=직전 월 누락·검증 복구 / deploy=기존자료 배포 / deploy-guard=수집 없이 배포·인덱스 복구'
         type: choice
-        options: [check-api, fast, collect, backfill, repair, sanitize-recover, deploy, deploy-guard]
+        options: [check-api, fast, collect, backfill, repair, sanitize-recover, new-month-repair, deploy, deploy-guard]
         default: collect
       from_month:
         description: '복구 시작 YYYYMM (비워두면 자동)'
@@ -186,6 +190,8 @@ jobs:
           RD_TEST_BACKUP=1 node tests/test_my_ui.cjs
           node --check js/signal-core.js
           node --check js/signal-ui.js
+          node --check js/new-month-guard.js
+          node tests/test_new_month_guard.cjs
           if [[ -f tests/test_guard_status.cjs ]]; then node tests/test_guard_status.cjs; fi
           if [[ -d tests ]]; then
             python -m unittest discover -s tests -v
@@ -206,7 +212,7 @@ jobs:
         id: collect
         timeout-minutes: 55
         continue-on-error: true
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.operation == 'collect' || inputs.operation == 'fast' || inputs.operation == 'backfill' || inputs.operation == 'repair' || inputs.operation == 'sanitize-recover'))
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.operation == 'collect' || inputs.operation == 'fast' || inputs.operation == 'backfill' || inputs.operation == 'repair' || inputs.operation == 'sanitize-recover' || inputs.operation == 'new-month-repair'))
         env:
           MOLIT_SERVICE_KEY: ${{ secrets.MOLIT_SERVICE_KEY }}
           FROM_MONTH: ${{ inputs.from_month }}
@@ -223,6 +229,12 @@ jobs:
           if [[ "$OPERATION" == sanitize-recover ]]; then
             mode=repair
             FROM_MONTH=${FROM_MONTH:-202612}
+            TO_MONTH=${TO_MONTH:-$FROM_MONTH}
+          fi
+          if [[ "$OPERATION" == new-month-repair || "$SCHEDULE_EXPR" == '11 5 1-7 * *' ]]; then
+            mode=repair
+            previous=$(python -c 'from datetime import datetime,timedelta,timezone; print((datetime.now(timezone(timedelta(hours=9))).date().replace(day=1)-timedelta(days=1)).strftime("%Y%m"))')
+            FROM_MONTH=${FROM_MONTH:-$previous}
             TO_MONTH=${TO_MONTH:-$FROM_MONTH}
           fi
           args=(--mode "$mode")

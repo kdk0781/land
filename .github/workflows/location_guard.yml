@@ -28,11 +28,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: main
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: HIRA — API authentication and first-page preflight
@@ -58,16 +58,30 @@ jobs:
           fi
       - name: Restore HIRA page checkpoint
         if: inputs.operation != 'location-check' && inputs.operation != 'location-check-api'
-        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "$RUNNER_TEMP/location-checkpoint"
-          artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '[.artifacts[] | select(.expired == false and (.name | startswith("hira-checkpoint-")))] | sort_by(.created_at) | reverse | first | .id // empty')
-          if [[ -n "$artifact" ]]; then
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$RUNNER_TEMP/hira-checkpoint.zip"
-            unzip -q "$RUNNER_TEMP/hira-checkpoint.zip" -d "$RUNNER_TEMP/location-checkpoint"
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts[] | select(.expired == false and (.name | test("^hira-checkpoint-[0-9]+-[0-9]+$")) and .workflow_run.head_branch == "main") | [.created_at,.id] | @tsv' > "$RUNNER_TEMP/hira-artifacts.tsv"
+          sort -r "$RUNNER_TEMP/hira-artifacts.tsv" > "$RUNNER_TEMP/hira-artifacts-sorted.tsv"
+          restored=false
+          while IFS=$'\t' read -r created artifact; do
+            [[ -n "$artifact" ]] || continue
+            candidate=$(mktemp -d "$RUNNER_TEMP/hira-restore-XXXXXX")
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$candidate/archive.zip" && unzip -q "$candidate/archive.zip" -d "$candidate/files" && python location_checkpoint.py "$candidate/files"; then
+              cp -a "$candidate/files/." "$RUNNER_TEMP/location-checkpoint/"
+              restored=true
+              echo "HIRA checkpoint restored artifact=$artifact"
+              break
+            fi
+          done < "$RUNNER_TEMP/hira-artifacts-sorted.tsv"
+          if [[ -s "$RUNNER_TEMP/hira-artifacts-sorted.tsv" && "$restored" != true ]]; then
+            echo "::error::복구 가능한 체크포인트를 찾지 못했습니다. 기존 아티팩트를 보존하고 수집을 중단합니다."
+            exit 1
           fi
+      - name: Test recovery invariants
+        run: python -m unittest discover -s tests -p "test_location*.py" -v
       - name: Build current apartment catalog
         if: inputs.operation != 'location-check' && inputs.operation != 'location-check-api'
         run: python build_apt_index.py --output "$RUNNER_TEMP/location-index"
@@ -80,7 +94,7 @@ jobs:
           BUDGET: ${{ inputs.budget || '100' }}
           MEDICAL_PAGES: ${{ inputs.medical_pages || '200' }}
         run: |
-          python location_guard.py build --catalog "$RUNNER_TEMP/location-index/catalog.json" --budget "$BUDGET" --checkpoint "$RUNNER_TEMP/location-checkpoint" --medical-pages "$MEDICAL_PAGES" --medical-seconds 1500
+          python location_guard.py build --catalog "$RUNNER_TEMP/location-index/catalog.json" --budget "$BUDGET" --checkpoint "$RUNNER_TEMP/location-checkpoint" --medical-pages "$MEDICAL_PAGES" --medical-seconds 2100
           python location_guard.py verify
       - name: Backup HIRA page checkpoint
         if: inputs.operation != 'location-check' && inputs.operation != 'location-check-api' && !cancelled()
@@ -88,7 +102,7 @@ jobs:
         with:
           name: hira-checkpoint-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/location-checkpoint/
-          retention-days: 7
+          retention-days: 30
           if-no-files-found: ignore
       - name: Backup validated location snapshots
         if: inputs.operation != 'location-check' && inputs.operation != 'location-check-api' && !cancelled()
