@@ -67,7 +67,7 @@ def fetch_xml(key,page,size,region=None):
     if region:params['sidoCd']=region
     url=ENDPOINT+'?'+urlencode(params)
     try:
-        with build_opener(NoRedirect()).open(Request(url,headers={'User-Agent':'RealDash-Location/3.7.5','Accept':'application/xml,text/xml'}),timeout=45) as f:
+        with build_opener(NoRedirect()).open(Request(url,headers={'User-Agent':'RealDash-Location/3.7.6','Accept':'application/xml,text/xml'}),timeout=45) as f:
             raw=f.read(MAX_BODY+1)
     except HTTPError as e:
         status=e.code

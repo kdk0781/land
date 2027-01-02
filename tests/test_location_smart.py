@@ -22,7 +22,7 @@ class SmartRecoveryTest(unittest.TestCase):
             if self.empty:return response(p,s,0,c)
             raise H.HiraError('timeout',page=p)
         if c is None:
-            if self.block_page==p:raise H.HiraError('timeout',page=p)
+            if self.block_page is not None and (p-1)*s<self.block_page*100 and p*s>(self.block_page-1)*100:raise H.HiraError('timeout',page=p)
             raw=response(p,s,405)
         else:raw=response(p,s,203 if c=='110000' else 202,c,0 if c=='110000' else 203)
         if self.bad:
@@ -33,7 +33,7 @@ class SmartRecoveryTest(unittest.TestCase):
         return R.collect_regions(self.root,{'pageSize':100},self.fetch,lambda _:None,100,100,CODES)
     def test_timeout_does_not_block_audit_or_publication(self):
         with self.assertRaises(H.HiraError) as e:self.run_regions()
-        self.assertEqual(e.exception.progress['nationalAuditRecords'],200)
+        self.assertEqual(e.exception.progress['nationalAuditRecords'],305)
         self.block_page=None;self.calls.clear()
         rows,bad,d=self.run_regions()
         self.assertEqual((len(rows),bad),(405,0))
@@ -43,7 +43,7 @@ class SmartRecoveryTest(unittest.TestCase):
         self.assertTrue(d['nationalCoverageComplete'])
         self.assertTrue(d['nationalIdentityMatch'])
         self.assertNotIn((None,2,100),self.calls)
-        self.assertTrue(self.calls.index((None,3,100))<self.calls.index(('240000',1,1)))
+        self.assertTrue(any(c is None and 200<=(p-1)*s<300 for c,p,s in self.calls[:self.calls.index(('240000',1,1))]))
     def test_mismatch_cannot_be_published(self):
         original=self.fetch
         def shifted(k,p,s,c=None):

@@ -17,7 +17,7 @@ class FinalValidationTest(unittest.TestCase):
     def fetch(self,k,p,s,c=None):
         self.calls.append((c,p,s))
         if c is None:
-            if self.block_page==p:raise H.HiraError('timeout',page=p)
+            if self.block_page is not None and (p-1)*s<self.block_page*100 and p*s>(self.block_page-1)*100:raise H.HiraError('timeout',page=p)
             # Same total, different institution IDs in a later page.
             return response(p,s,self.national,offset=1 if self.shift else 0)
         if c=='240000':
@@ -42,7 +42,7 @@ class FinalValidationTest(unittest.TestCase):
         self.assertTrue(C.usable(self.root));saved=(self.root/'regional'/'110000'/'page-0002.json').read_bytes()
         self.empty='explicit';self.block_page=3;self.calls.clear()
         with self.assertRaises(H.HiraError) as e:self.run_regions()
-        self.assertEqual(e.exception.progress['nationalAuditRecords'],200)
+        self.assertEqual(e.exception.progress['nationalAuditRecords'],305)
         self.assertEqual(e.exception.progress['regionalRecords'],405)
         self.assertTrue(e.exception.progress['checkpointOnly'])
         self.block_page=None;self.calls.clear()

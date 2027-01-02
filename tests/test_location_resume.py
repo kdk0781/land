@@ -16,7 +16,7 @@ class ResumeTest(unittest.TestCase):
     def tearDown(self):self.env.stop();self.tmp.cleanup()
     def fetch(self,k,p,s,c=None):
         self.calls.append((c,p,s))
-        if c=='240000' or (c is None and (p==self.block or (self.block_first and p==1))):raise H.HiraError('timeout',page=p)
+        if c=='240000' or (c is None and ((self.block is not None and (p-1)*s<(self.block)*100 and p*s>(self.block-1)*100) or (self.block_first and p==1))):raise H.HiraError('timeout',page=p)
         raw=response(p,s,405) if c is None else response(p,s,203 if c=='110000' else 202,c,0 if c=='110000' else 203)
         if not self.coordinate_good:
             raw=raw.replace(b'<ykiho>ID0</ykiho><yadmNm>'+ '병원0'.encode()+b'</yadmNm><XPos>127</XPos><YPos>37.5</YPos>',b'<ykiho>ID0</ykiho><yadmNm>'+ '병원0'.encode()+b'</yadmNm><XPos></XPos><YPos></YPos>')
@@ -25,14 +25,15 @@ class ResumeTest(unittest.TestCase):
         return R.collect_regions(self.root,{'pageSize':100},self.fetch,lambda _:None,100,100,CODES)
     def seed(self):
         with self.assertRaises(H.HiraError):self.run_regions()
-        self.assertEqual(H.checkpoint_progress(self.root/'regional'/'national-audit')['completedPages'],2)
+        self.assertEqual(H.checkpoint_progress(self.root/'regional'/'national-audit')['completedPages'],4)
         self.calls.clear()
     def test_first_timeout_does_not_prevent_missing_page_collection(self):
         self.seed();self.block=None;self.block_first=True;self.coordinate_good=True
         first=(self.root/'regional'/'national-audit'/'page-0001.json').read_bytes()
         with self.assertRaises(H.HiraError) as cm:self.run_regions()
         d=cm.exception.progress
-        self.assertEqual(self.calls[0],(None,3,100))
+        self.assertIsNone(self.calls[0][0])
+        self.assertTrue(200<=(self.calls[0][1]-1)*self.calls[0][2]<300)
         self.assertEqual(d['nationalAuditPages'],5)
         self.assertEqual(d['nationalAuditPhase'],'final-national-probe')
         self.assertTrue(d['checkpointOnly']);self.assertNotIn('nationalCoverageComplete',d)
@@ -46,7 +47,7 @@ class ResumeTest(unittest.TestCase):
     def test_coordinate_independent_even_if_audit_page_still_times_out(self):
         self.seed();self.coordinate_good=True
         with self.assertRaises(H.HiraError) as cm:self.run_regions()
-        self.assertEqual(cm.exception.progress['nationalAuditPages'],2)
+        self.assertEqual(cm.exception.progress['nationalAuditPages'],4)
         self.assertEqual(cm.exception.progress['coordinateRepaired'],1)
         self.assertTrue((self.root/'regional'/'coordinate-recovery.json').exists())
         self.coordinate_good=False;self.calls.clear()
