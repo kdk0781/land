@@ -32,7 +32,8 @@ MESSAGES={
  'region-mismatch':'시·도 필터 응답이 요청 지역과 일치하지 않습니다.',
  'regional-incomplete':'지역별 수집이 진행 중입니다. 검증된 지역부터 보존합니다.',
  'identity-mismatch':'전국 원본과 지역별 기관 ID 집합이 일치하지 않습니다. 공개를 보류합니다.',
- 'internal':'수집 또는 파일 검증 중 내부 오류가 발생했습니다.'
+ 'internal':'수집 또는 파일 검증 중 내부 오류가 발생했습니다.',
+ 'targeted-wait':'독립 검증 경로의 중간 저장을 보존했습니다. 다음 실행에서 이어받습니다.'
 }
 class HiraError(Exception):
     def __init__(self,code,api_code=None,page=None,progress=None):
@@ -61,13 +62,15 @@ def key_value():
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 
-def fetch_xml(key,page,size,region=None):
+def fetch_xml(key,page,size,region=None,*,kind=None,name=None,timeout=45):
     """One HTTPS call. Do not expose URL, exception string or server freeform text."""
     params={'ServiceKey':key,'pageNo':page,'numOfRows':size}
     if region:params['sidoCd']=region
+    if kind is not None:params['clCd']=kind
+    if name is not None:params['yadmNm']=name
     url=ENDPOINT+'?'+urlencode(params)
     try:
-        with build_opener(NoRedirect()).open(Request(url,headers={'User-Agent':'RealDash-Location/3.7.6','Accept':'application/xml,text/xml'}),timeout=45) as f:
+        with build_opener(NoRedirect()).open(Request(url,headers={'User-Agent':'RealDash-Location/3.7.7','Accept':'application/xml,text/xml'}),timeout=timeout) as f:
             raw=f.read(MAX_BODY+1)
     except HTTPError as e:
         status=e.code
@@ -86,7 +89,8 @@ def classify(code):
     if code in ('20','21','30','31','32','33'):return 'auth'
     if code in ('22','429'):return 'quota'
     if code in ('10','11','12'):return 'parameter'
-    if code in ('01','02','04','05','99'):return 'server'
+    if code=='05':return 'timeout'
+    if code in ('01','02','04','99'):return 'server'
     if code=='03':return 'empty'
     return 'api-error'
 # Common public-data error 22 = limited number of service requests (quota).

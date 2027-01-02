@@ -35,7 +35,7 @@ class HiraTests(unittest.TestCase):
         self.assertEqual(a.exception.code,'budget')
         self.assertEqual(len(H.load(self.root/'page-0001.json')),100)
     def test_errors_classified(self):
-        for code,expected in [('30','auth'),('22','quota'),('10','parameter'),('05','server')]:
+        for code,expected in [('30','auth'),('22','quota'),('10','parameter'),('05','timeout')]:
             with self.assertRaises(H.HiraError) as a:H.parse(f'<OpenAPI_ServiceResponse><cmmMsgHeader><returnReasonCode>{code}</returnReasonCode><returnAuthMsg>secret</returnAuthMsg></cmmMsgHeader></OpenAPI_ServiceResponse>'.encode(),1,100)
             self.assertEqual(a.exception.code,expected);self.assertNotIn('secret',str(a.exception.diagnostic()))
         with self.assertRaises(H.HiraError) as a:H.parse(b'<html>test</html>',1,100)

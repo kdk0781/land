@@ -1,9 +1,10 @@
 """Independent HIRA regional checkpoints. Never merge unverified nationwide pages."""
-import datetime, math, shutil, time
+import datetime, math, shutil, time, os
 from pathlib import Path
 import location_hira as H
 import location_medical_repair as M
 import location_adaptive as A
+import location_targeted as T
 
 # HIRA's own six-digit regional codes, not MOLIT administrative codes.
 REGIONS=('110000','210000','220000','230000','240000','250000','260000',
@@ -63,6 +64,13 @@ def collect_regions(root,entry,fetch,sleep,max_pages,max_seconds,regions=REGIONS
                 or (not p and not (base/c/'meta.json').exists() and errors.get(c,{}).get('code') in {'timeout','network','server','empty'})
                 for c,p in regional_saved.items()))
 
+    target_mode=os.environ.get('LOCATION_MEDICAL_TARGET','auto')
+    targeted=resume_ready and (T.enabled(base/'national-audit') or target_mode!='auto')
+    target_diag={}
+    def lane(limit,seconds,trip=3):
+        # Fixed sub-budgets; one lane cannot use the coordinate/region allowance.
+        return T.Budget(fetch,key,sleep,limit,max(0,min(seconds,max_seconds+240-(time.monotonic()-start))),trip=trip)
+
     def request(page,size,code,allow_empty=False,once=False,address_sink=None):
         nonlocal calls
         if calls>=max_pages or time.monotonic()-start>=max_seconds:raise H.HiraError('budget',page=page)
@@ -97,6 +105,7 @@ def collect_regions(root,entry,fetch,sleep,max_pages,max_seconds,regions=REGIONS
         data['checkpointResumeFirst']=resume_ready
         data['refreshRegions']=run.get('refreshRegions',[])
         data.update(coord_diag)
+        data.update(target_diag)
         data['emptyCandidates']=sorted(empty)
         data['deferredRegions']=sorted(deferred)
         data['indirectCoverageRegions']=sorted(indirect)
@@ -227,7 +236,19 @@ def collect_regions(root,entry,fetch,sleep,max_pages,max_seconds,regions=REGIONS
                     raise H.HiraError('budget',page=p)
                 coordinate_calls+=1
                 return H.parse(fetch(key,p,s,c),p,s,c,address_sink=kw.get('address_sink'))
-            v,b,coord_diag=M.repair_checkpoint(base,rows,locators,audit_rows,audit_index,coordinate_request,generation)
+            if targeted:
+                coord_lane=lane(12,300,trip=4)
+                def lookup(r,locator):
+                    region=locator[0] if locator else None
+                    try:return T.lookup_coordinate(r,region,coord_lane)
+                    except H.HiraError as e:
+                        if e.code not in T.TRANSIENT|{'empty'}:raise
+                        if region:return T.lookup_coordinate(r,None,coord_lane)
+                        raise
+                v,b,coord_diag=M.repair_checkpoint(base,rows,locators,audit_rows,audit_index,coordinate_request,generation,target_lookup=lookup)
+                target_diag['targetedCoordinateLane']=coord_lane.stats()
+            else:
+                v,b,coord_diag=M.repair_checkpoint(base,rows,locators,audit_rows,audit_index,coordinate_request,generation)
             print(f'HIRA coordinate independent repaired={coord_diag["coordinateRepaired"]} unresolved={b}',flush=True)
             return v,b
 
@@ -242,11 +263,56 @@ def collect_regions(root,entry,fetch,sleep,max_pages,max_seconds,regions=REGIONS
                         shutil.copy2(root/f'page-{int(page):04d}.json',audit_root/f'page-{int(page):04d}.json')
                     H.atomic(audit_root/'meta.json',m)
             phase='resume-missing-pages'
+            partition_used=False
+            if targeted:
+                # Try 240000 independently, even if nationwide is unavailable.
+                target_diag['targetedMode']=target_mode
+                if target_mode in ('auto','region') and deferred:
+                    region_lane=lane(4,100)
+                    for c in sorted(deferred):
+                        try:
+                            t,rs=region_lane(1,1,c,allow_empty=True)
+                            if t or rs:
+                                run['refreshRegions']=list(dict.fromkeys(run.get('refreshRegions',[])+[c]))
+                                raise H.HiraError('dataset-changed',page=1)
+                            empty.add(c);errors[c]={'code':'empty','page':1}
+                        except H.HiraError as e:
+                            if e.code not in T.TRANSIENT|{'budget'}:raise
+                            errors[c]={'code':e.code,'page':1,'stalls':errors.get(c,{}).get('stalls',0)+1}
+                    deferred.difference_update(empty)
+                    target_diag['targetedRegionLane']=region_lane.stats()
+                if target_mode in ('auto','coordinates') and locators:
+                    repair_independently(audit_root)
+                    for fatal in ('auth','quota','key-missing'):
+                        if fatal in coord_diag.get('coordinateRecoveryErrors',{}).values():raise H.HiraError(fatal)
+                if target_mode in ('region','coordinates'):
+                    raise H.HiraError('targeted-wait')
             try:
-                audit_ids,audit_meta=audit_national(audit_root,entry,audit_request,national)
+                if targeted:
+                    national_lane=lane(min(6,max_pages),180)
+                    try:audit_ids,audit_meta=T.probe_national(audit_root,national_lane,target_diag)
+                    finally:target_diag['targetedNationalLane']=national_lane.stats()
+                    if len(audit_ids)!=national:
+                        if target_mode=='national':raise H.HiraError('targeted-wait')
+                        phase='targeted-type-audit'
+                        part_lane=lane(max_pages,max(0,max_seconds-(time.monotonic()-start)-600))
+                        gate_lane=None
+                        def gate_request(*args,**kwargs):
+                            nonlocal gate_lane
+                            if gate_lane is None:gate_lane=lane(22,300)
+                            return gate_lane(*args,**kwargs)
+                        try:
+                            audit_ids=T.partition_audit(audit_root,rows,audit_ids,part_lane,gate_request,target_diag)
+                            partition_used=True
+                        finally:target_diag['targetedPartitionLane']=part_lane.stats()
+                else:
+                    audit_ids,audit_meta=audit_national(audit_root,entry,audit_request,national)
             except H.HiraError as e:
-                if e.code=='dataset-changed':run['refreshRegions']=list(regions)
-                if locators and e.code in {'timeout','network','server','budget','regional-incomplete'}:
+                if e.code=='dataset-changed':
+                    run['refreshRegions']=list(regions)
+                    if targeted and phase=='resume-missing-pages':
+                        am=H.load(audit_root/'meta.json');am['state']='restart';H.atomic(audit_root/'meta.json',am)
+                if not targeted and locators and e.code in {'timeout','network','server','budget','regional-incomplete'}:
                     repair_independently(audit_root)
                 raise
             missing=len(audit_ids-seen);unexpected=len(seen-audit_ids)
@@ -280,7 +346,17 @@ def collect_regions(root,entry,fetch,sleep,max_pages,max_seconds,regions=REGIONS
                 verification['repairRegions']=affected
                 raise H.HiraError('identity-mismatch',progress=verification)
         phase='coordinate-recovery'
-        valid,bad=repair_independently(audit_root if audit_meta is not None else None)
+        if targeted and coord_diag:
+            # Reuse saved positive evidence without another network budget.
+            target_diag['targetedCoordinatePasses']=1
+            def no_more(*args,**kwargs):raise H.HiraError('budget')
+            previous_diag=coord_diag
+            am=H.load(audit_root/'meta.json')
+            gen=H.digest([regional_generation,am.get('startedAt'),am.get('firstHash'),am.get('total')])
+            valid,bad,coord_diag=M.repair_checkpoint(base,rows,locators,audit_rows,audit_index,no_more,gen,target_lookup=no_more)
+            coord_diag['coordinateRecoveryErrors']=previous_diag.get('coordinateRecoveryErrors',{})
+        else:
+            valid,bad=repair_independently(audit_root if audit_meta is not None else None)
         if any(c in {'dataset-changed','duplicate','page-mismatch'} for c in coord_diag.get('coordinateRecoveryErrors',{}).values()):
             raise H.HiraError('dataset-changed')
         # Do not convert authentication or quota failures into a successful
@@ -292,9 +368,20 @@ def collect_regions(root,entry,fetch,sleep,max_pages,max_seconds,regions=REGIONS
             phase='final-national-probe'
             # Only here must the fresh first and last page succeed. An outage
             # retains all 160 locally checked pages for the next attempt.
-            for page in sorted({1,math.ceil(national/audit_meta['size'])}):
+            if targeted and partition_used:
+                # Fresh nationwide count + first anchor plus the independently
+                # checked type sets. Do NOT claim a fetched last national page.
+                final_lane=lane(5,120)
+                t,rs=final_lane(1,1,None)
+                cached=H.load(audit_root/'page-0001.json')
+                if t!=national or len(rs)!=1 or rs[0]['id']!=cached[0]['id']:
+                    raise H.HiraError('dataset-changed',page=1)
+                target_diag['targetedFreshNationalAnchor']=True
+                target_diag['nationalAuditMethod']='national+type-filter'
+            final_audit_request=lane(16,180) if targeted else audit_request
+            for page in ([] if targeted and partition_used else sorted({1,math.ceil(national/audit_meta['size'])})):
                 try:
-                    t,rs=request_full_page(audit_request,page,audit_meta['size'],national)
+                    t,rs=request_full_page(final_audit_request if targeted else audit_request,page,audit_meta['size'],national)
                 except H.HiraError as e:
                     if e.code in {'dataset-changed','duplicate','page-mismatch'}:
                         run['refreshRegions']=list(regions)
@@ -309,9 +396,10 @@ def collect_regions(root,entry,fetch,sleep,max_pages,max_seconds,regions=REGIONS
         # Recheck fresh region first pages after the independent audit.
         # Timeout on the unresolved filter is only allowed as a separate
         # warning when complete, independent NATIONAL ID sets exactly match.
+        final_region_lane=lane(len(regions)+1,360) if targeted else None
         for code in regions:
             if code in empty or code in deferred:
-                try:t,first=request(1,1,code,True,once=True)
+                try:t,first=(final_region_lane(1,1,code,allow_empty=True) if targeted else request(1,1,code,True,once=True))
                 except H.HiraError as e:
                     if code in deferred and e.code in {'timeout','network','server'} and verification.get('nationalIdentityMatch'):
                         errors[code]={'code':e.code,'page':1,'stalls':errors.get(code,{}).get('stalls',0)+1}
@@ -322,7 +410,7 @@ def collect_regions(root,entry,fetch,sleep,max_pages,max_seconds,regions=REGIONS
                     raise H.HiraError('dataset-changed',page=1)
                 empty.add(code);deferred.discard(code)
             else:
-                m=H.load(base/code/'meta.json');t,first=request(1,m['size'],code)
+                m=H.load(base/code/'meta.json');t,first=(final_region_lane(1,m['size'],code) if targeted else request(1,m['size'],code))
                 if t!=m['total'] or H.membership(first)!=m['firstHash']:
                     m['state']='restart';H.atomic(base/code/'meta.json',m)
                     errors[code]={'code':'dataset-changed','page':1}
@@ -340,6 +428,7 @@ def collect_regions(root,entry,fetch,sleep,max_pages,max_seconds,regions=REGIONS
         run['verification']=verification
         H.atomic(base/'run.json',run)
         message='전국 원본 기관 ID 전수 일치' if verification.get('nationalIdentityMatch') else '전국 및 시·도별 원본 건수·중복 검증 완료'
+        if targeted and partition_used:message+=' · 전국 페이지 및 종별 독립 대조 (원본 페이지 완성률 별도)'
         if indirect:message+=' · 지역 응답 오류 별도 기록'
         if bad:message+=' · 좌표 미확인 별도 보존'
         return valid,bad,{**progress(),**verification,'checkpointOnly':False,'code':'ok','message':message,'collectedRecords':national,'expectedRecords':national,'validRecords':len(valid),'rejectedRecords':bad}

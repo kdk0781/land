@@ -224,7 +224,7 @@ def build(root,inputs,config,cat,budget,checkpoint=None,medical_pages=200,medica
                 result['sources'].pop(k,None)
                 if old:
                     shutil.copytree(t/'prior'/k,work/k);result['sources'][k]=old
-                result['status'][k]='cached' if old else ('not-configured' if isinstance(e,LookupError) else 'in-progress' if isinstance(e,H.HiraError) and e.code in ('budget','regional-incomplete') else 'failed')
+                result['status'][k]='cached' if old else ('not-configured' if isinstance(e,LookupError) else 'in-progress' if isinstance(e,H.HiraError) and e.code in ('budget','regional-incomplete','targeted-wait') else 'failed')
                 if api:
                     diag=e.diagnostic() if isinstance(e,H.HiraError) else H.HiraError('internal').diagnostic()
                     previous=prior.get('diagnostics',{}).get(k,{})

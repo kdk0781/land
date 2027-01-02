@@ -15,7 +15,7 @@ def geocode_address(address):
         try:
             params={'service':'address','request':'getCoord','version':'2.0','crs':'EPSG:4326','address':address,'type':kind,'format':'json','key':key}
             url='https://api.vworld.kr/req/address?'+urlencode(params)
-            with build_opener(H.NoRedirect()).open(Request(url,headers={'User-Agent':'RealDash-Location/3.7.6'}),timeout=15) as f:
+            with build_opener(H.NoRedirect()).open(Request(url,headers={'User-Agent':'RealDash-Location/3.7.7'}),timeout=15) as f:
                 raw=f.read(1024*1024+1)
             if len(raw)>1024*1024:continue
             d=json.loads(raw)['response']
@@ -86,7 +86,7 @@ def repair(rows,locators,audit_rows,audit_index,request,relocate=False):
         else:unlocated.append({'id':ident,'name':r['name'],'extra':r['extra'],'reason':'coordinates-unavailable'})
     return valid,len(unlocated),{'coordinateRepaired':repaired,'coordinateRecoveredHira':from_hira,'coordinateRecoveredGeocode':from_geocode,'coordinateUnresolved':len(unlocated),'unlocatedInstitutions':unlocated[:100],'coordinatePageDrift':len(drift),'coordinateRelocated':relocated}
 
-def repair_checkpoint(root,rows,locators,audit_rows,audit_index,request,generation):
+def repair_checkpoint(root,rows,locators,audit_rows,audit_index,request,generation,target_lookup=None):
     """Save positive coordinate evidence separately; never mutate raw HIRA pages.
     A failed lookup is not a negative cache. Retry missing rows on later runs.
     """
@@ -118,9 +118,15 @@ def repair_checkpoint(root,rows,locators,audit_rows,audit_index,request,generati
             if attempts<100:
                 attempts+=1
                 try:
-                    v,_,details=repair([r],locators,audit_rows,audit_index,request,relocate=True)
-                    drift_count+=details['coordinatePageDrift'];relocated_count+=details['coordinateRelocated']
-                    if v:c=v[0]
+                    if target_lookup is not None:
+                        alt=audit_rows.get(ident)
+                        if alt and alt['name']==r['name'] and alt['extra']==r['extra'] and H.coordinate_ok(alt):
+                            c={**r,'lat':float(alt['lat']),'lon':float(alt['lon']),'coordinateSource':'HIRA 전국 원본'}
+                        else:c=target_lookup(r,locators.get(ident))
+                    else:
+                        v,_,details=repair([r],locators,audit_rows,audit_index,request,relocate=True)
+                        drift_count+=details['coordinatePageDrift'];relocated_count+=details['coordinateRelocated']
+                        if v:c=v[0]
                 except H.HiraError as e:
                     errors[ident]=e.code
             if c:

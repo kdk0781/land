@@ -17,13 +17,17 @@ if(d.repairRegions?.length)c.append(el('small','다음 실행 재수집 대상 '
 if(d.resolvedEmptyRegions?.length&&!d.checkpointOnly&&d.code==='ok')c.append(el('small','전국 대조 후 빈 응답 검증 완료 · '+d.resolvedEmptyRegions.join(', ')));
 if(d.nationalIdentityMatch===true&&!d.checkpointOnly&&d.code==='ok'&&Number.isFinite(d.validRecords)&&d.expectedRecords>0)c.append(el('small','공개 가능 좌표 '+d.validRecords.toLocaleString('ko-KR')+' / '+d.expectedRecords.toLocaleString('ko-KR')+'건 ('+(100*d.validRecords/d.expectedRecords).toFixed(2)+'%)'));
 if(d.checkpointResumeFirst)c.append(el('small','중간 저장 우선 복원 · 기존 페이지 재요청 없이 이어받기'));
-if(d.nationalAuditPhase==='final-national-probe'&&d.checkpointOnly)c.append(el('p','전국 페이지 확보 완료 · 첫/마지막 원본 재확인 대기 (공개 보류)'));
+if(d.nationalAuditPhase==='final-national-probe'&&d.checkpointOnly)c.append(el('p','최종 원본 재확인 대기 (공개 보류)'));
 if(d.nationalAuditPhase==='final-regional-probe'&&d.checkpointOnly)c.append(el('p','전국 원본 대조 후 지역 재확인 대기 (공개 보류)'));
 if(d.coordinateCheckpoint&&d.checkpointOnly)c.append(el('small','좌표 복구는 별도 중간 저장 · 공개 검증과 별개'));
 if(Array.isArray(d.adaptivePendingPages)&&d.adaptivePendingPages.length)c.append(el('small','원본 미완료 '+d.adaptivePendingPages.length+'페이지 · 다음 미완료 '+d.adaptivePendingPages[0]+'페이지 (다른 페이지 독립 수집)'));
 if(Number.isFinite(d.adaptivePartialRows)&&d.adaptivePartialRows>0)c.append(el('small','분할 중간 저장 '+d.adaptivePartialRows.toLocaleString('ko-KR')+'행 · '+(d.adaptiveSavedFragments??0)+'개 구간 (완료 페이지 검증률에서 제외)'));
 if(Number.isFinite(d.auditFailedSize))c.append(el('small','실패 구간: 원본 '+d.auditOriginalPage+'페이지 · '+d.auditFailedSize+'건 단위 '+d.auditFailedSubpage+'페이지'));
 if(d.coordinatePageDrift)c.append(el('small','좌표 재조회 페이지 변경 감지 · '+d.coordinatePageDrift+'회 · 동일 기관 ID로만 확인'));
+if(Number.isFinite(d.targetedVerifiedIds))c.append(el('small','전국 페이지 + 종별 ID 대조 '+d.targetedVerifiedIds.toLocaleString('ko-KR')+' / '+Number(d.targetedExpectedIds??0).toLocaleString('ko-KR')+'건 · 종별 '+(d.targetedCompletedTypes?.length??0)+' / '+(d.targetedRequiredTypes?.length??0)+'개 (최종 승인과 별도)'));
+if(d.nationalAuditMethod==='national+type-filter')c.append(el('p','전국 원본 페이지와 의료기관 종별 API를 독립 대조했습니다. 전국 원본 페이지 자체의 완료율과 구분합니다.'));
+if(d.targetedNationalLane?.circuitOpen)c.append(el('small','전국 조회 연속 연결 실패 · 종별 독립 조회로 전환'));
+if(d.targetedCoordinateLane)c.append(el('small','좌표 전용 API 요청 '+d.targetedCoordinateLane.calls+'회'));
 if(d.nationalAuditNextPage)c.append(el('small','전국 대조 다음 페이지 '+d.nationalAuditNextPage));
 if(d.deferredRegions?.length)c.append(el('small','지역 API 응답 대기 · '+d.deferredRegions.join(', ')+' (전국 원본 대조는 독립 진행)'));
 if(d.indirectCoverageRegions?.length&&d.nationalCoverageComplete===true&&!d.checkpointOnly)c.append(el('p','전국 기관 ID 검증 완료 · 직접 응답 미확인 지역 '+d.indirectCoverageRegions.join(', ')+' (지역 API 자체 복구는 미확인)'));
