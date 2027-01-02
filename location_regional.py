@@ -50,6 +50,17 @@ def collect_regions(root,entry,fetch,sleep,max_pages,max_seconds,regions=REGIONS
     totals=run.setdefault('totals',{});errors=run.setdefault('errors',{})
     empty=set()
     resolved=set();deferred=set();indirect=set()
+    phase='regional';coord_diag={};verification={}
+    # When all expected institutions are already checkpointed, the existing
+    # nationwide generation can resume before ANY new page-1 request.
+    audit_saved=H.checkpoint_progress(base/'national-audit')
+    regional_saved={c:H.checkpoint_progress(base/c) for c in regions}
+    resume_ready=bool(audit_saved and audit_saved['expectedRecords']==run.get('nationalTotal')
+        and sum(p.get('collectedRecords',0) for p in regional_saved.values())==run.get('nationalTotal')
+        and all((p and p['completedPages']==p['expectedPages'] and c not in errors)
+                or (not p and not (base/c/'meta.json').exists() and errors.get(c,{}).get('code') in {'timeout','network','server','empty'})
+                for c,p in regional_saved.items()))
+
     def request(page,size,code,allow_empty=False,once=False,address_sink=None):
         nonlocal calls
         if calls>=max_pages or time.monotonic()-start>=max_seconds:raise H.HiraError('budget',page=page)
@@ -58,6 +69,8 @@ def collect_regions(root,entry,fetch,sleep,max_pages,max_seconds,regions=REGIONS
             return H.parse(fetch(key,page,size,code),page,size,code,allow_empty=allow_empty,address_sink=address_sink)
         if code is None:return H.request_page(key,page,size,lambda k,p,s:fetch(k,p,s,None),sleep)
         return region_page(fetch,key,page,size,code,sleep,allow_empty)
+    def audit_request(page,size,code):
+        return request(page,size,code,once=size>100)
     def progress():
         items=[]
         for code in regions:
@@ -78,6 +91,9 @@ def collect_regions(root,entry,fetch,sleep,max_pages,max_seconds,regions=REGIONS
             data.update(nationalAuditRecords=audit['collectedRecords'],nationalAuditPages=audit['completedPages'],nationalAuditExpectedPages=audit['expectedPages'])
             am=H.load(base/'national-audit'/'meta.json')
             data['nationalAuditNextPage']=next((page for page in range(1,audit['expectedPages']+1) if str(page) not in am['pages']),None)
+        data['nationalAuditPhase']=phase
+        data['checkpointResumeFirst']=resume_ready
+        data.update(coord_diag)
         data['emptyCandidates']=sorted(empty)
         data['deferredRegions']=sorted(deferred)
         data['indirectCoverageRegions']=sorted(indirect)
@@ -88,16 +104,24 @@ def collect_regions(root,entry,fetch,sleep,max_pages,max_seconds,regions=REGIONS
         if legacy.get('expectedRecords'):data['legacyExpectedRecords']=legacy['expectedRecords']
         return data
     def fail(e):
-        H.atomic(base/'run.json',run);e.progress={**progress(),**e.progress};raise e
+        H.atomic(base/'run.json',run);e.progress={**progress(),**verification,**e.progress};raise e
     # Run a lightweight national count, but allow independent regional progress
     # even when the nationwide endpoint is temporarily unavailable.
-    try:run['nationalTotal']=request(1,1,None)[0]
-    except H.HiraError as e:
-        if e.code not in TRANSIENT:fail(e)
+    if not resume_ready:
+        try:run['nationalTotal']=request(1,1,None)[0]
+        except H.HiraError as e:
+            if e.code not in TRANSIENT:fail(e)
+    else:
+        print(f"HIRA RESUME GUARD local checkpoint {audit_saved['completedPages']}/{audit_saved['expectedPages']} records={audit_saved['collectedRecords']}; no first-page preflight",flush=True)
     H.atomic(base/'run.json',run)
     for code in regions:
         rroot=base/code
-        saved=H.checkpoint_progress(rroot)
+        saved=regional_saved[code]
+        if resume_ready:
+            if saved:continue
+            if errors[code]['code']=='empty':empty.add(code)
+            else:deferred.add(code)
+            continue
         # Prior unresolved filter with NO checkpoint never gets to stall
         # a nearly-complete independent national audit again.
         last=errors.get(code,{})
@@ -158,13 +182,45 @@ def collect_regions(root,entry,fetch,sleep,max_pages,max_seconds,regions=REGIONS
                 seen.update(ids);partition_ids[code].update(ids);rows.extend(rs)
                 for r in rs:
                     if not H.coordinate_ok(r):locators[r['id']]=(code,page,m['size'],m['total'],ids)
-        national=request(1,1,None)[0];run['nationalTotal']=national
+        national=run['nationalTotal'] if resume_ready else request(1,1,None)[0]
+        run['nationalTotal']=national
         if len(seen)!=national:
             # Preserve original behavior for actual incomplete partitions.
             # Never treat count differences as evidence of zero institutions.
             if deferred:raise H.HiraError('regional-incomplete',progress={'regionalUniqueRecords':len(seen)})
             raise H.HiraError('dataset-changed',progress={'regionalUniqueRecords':len(seen),'expectedRecords':national})
-        verification={};audit_rows={};audit_index={}
+        audit_rows={};audit_index={};audit_meta=None
+        # Coordinate recovery has its own small budget, so an audit timeout or
+        # exhausted audit page allowance cannot permanently block these rows.
+        regional_generation=H.digest({c:H.load(base/c/'meta.json') for c in partition_ids})
+        def repair_independently(audit_root):
+            nonlocal coord_diag
+            if audit_root is not None and H.checkpoint_progress(audit_root):
+                am=H.load(audit_root/'meta.json')
+                for p in sorted(map(int,am['pages'])):
+                    rs=H.load(audit_root/f'page-{p:04d}.json')
+                    targets=set(locators)&{r['id'] for r in rs}
+                    if targets:
+                        pids={r['id'] for r in rs}
+                        for r in rs:
+                            if r['id'] in targets:
+                                audit_rows[r['id']]=r
+                                audit_index[r['id']]=(None,p,am['size'],am['total'],pids)
+            # The raw regional generation and nationwide generation bind cached
+            # coordinate evidence; growing the page set alone does not invalidate it.
+            am=H.load(audit_root/'meta.json') if audit_root is not None and H.checkpoint_progress(audit_root) else {}
+            generation=H.digest([regional_generation,am.get('startedAt'),am.get('firstHash'),am.get('total')])
+            started=time.monotonic();coordinate_calls=0
+            def coordinate_request(p,s,c,**kw):
+                nonlocal coordinate_calls
+                if coordinate_calls>=16 or time.monotonic()-started>=240 or time.monotonic()-start>=max_seconds+240:
+                    raise H.HiraError('budget',page=p)
+                coordinate_calls+=1
+                return H.parse(fetch(key,p,s,c),p,s,c,address_sink=kw.get('address_sink'))
+            v,b,coord_diag=M.repair_checkpoint(base,rows,locators,audit_rows,audit_index,coordinate_request,generation)
+            print(f'HIRA coordinate independent repaired={coord_diag["coordinateRepaired"]} unresolved={b}',flush=True)
+            return v,b
+
         if empty or deferred or (base/'national-audit'/'meta.json').exists():
             audit_root=base/'national-audit'
             if not (audit_root/'meta.json').exists():
@@ -175,7 +231,13 @@ def collect_regions(root,entry,fetch,sleep,max_pages,max_seconds,regions=REGIONS
                     for page in m['pages']:
                         shutil.copy2(root/f'page-{int(page):04d}.json',audit_root/f'page-{int(page):04d}.json')
                     H.atomic(audit_root/'meta.json',m)
-            audit_ids,audit_meta=audit_national(audit_root,entry,request,national)
+            phase='resume-missing-pages'
+            try:
+                audit_ids,audit_meta=audit_national(audit_root,entry,audit_request,national)
+            except H.HiraError as e:
+                if locators and e.code in {'timeout','network','server','budget'}:
+                    repair_independently(audit_root)
+                raise
             missing=len(audit_ids-seen);unexpected=len(seen-audit_ids)
             verification={'nationalIdentityMatch':missing==unexpected==0,'missingRecords':missing,'unexpectedRecords':unexpected,'duplicateRecords':0}
             if missing or unexpected:
@@ -185,17 +247,31 @@ def collect_regions(root,entry,fetch,sleep,max_pages,max_seconds,regions=REGIONS
                     errors[c]={'code':'identity-mismatch','page':1}
                 verification['repairRegions']=affected
                 raise H.HiraError('identity-mismatch',progress=verification)
-            # Save per-ID alternative rows and page locators for only bad rows.
-            if locators:
-                for page in sorted(map(int,audit_meta['pages'])):
-                    rs=H.load(audit_root/f'page-{page:04d}.json')
-                    targets=set(locators)&{r['id'] for r in rs}
-                    if targets:
-                        pids={r['id'] for r in rs}
-                        for r in rs:
-                            if r['id'] in targets:
-                                audit_rows[r['id']]=r
-                                audit_index[r['id']]=(None,page,audit_meta['size'],national,pids)
+        phase='coordinate-recovery'
+        valid,bad=repair_independently(audit_root if audit_meta is not None else None)
+        if any(c in {'dataset-changed','duplicate','page-mismatch'} for c in coord_diag.get('coordinateRecoveryErrors',{}).values()):
+            raise H.HiraError('dataset-changed')
+        # Do not convert authentication or quota failures into a successful
+        # medical release; these require a later valid request.
+        for fatal in ('auth','quota','key-missing'):
+            if fatal in coord_diag.get('coordinateRecoveryErrors',{}).values():raise H.HiraError(fatal)
+        verification.update(coord_diag)
+        if audit_meta is not None:
+            phase='final-national-probe'
+            # Only here must the fresh first and last page succeed. An outage
+            # retains all 160 locally checked pages for the next attempt.
+            for page in sorted({1,math.ceil(national/audit_meta['size'])}):
+                try:
+                    t,rs=request_full_page(audit_request,page,audit_meta['size'],national)
+                except H.HiraError as e:
+                    if e.code in {'dataset-changed','duplicate','page-mismatch'}:
+                        audit_meta['state']='restart';H.atomic(audit_root/'meta.json',audit_meta)
+                    raise
+                cached=H.load(audit_root/f'page-{page:04d}.json')
+                if t!=national or H.membership(rs)!=H.membership(cached):
+                    audit_meta['state']='restart';H.atomic(audit_root/'meta.json',audit_meta)
+                    raise H.HiraError('dataset-changed',page=page)
+        phase='final-regional-probe'
         # Recheck fresh region first pages after the independent audit.
         # Timeout on the unresolved filter is only allowed as a separate
         # warning when complete, independent NATIONAL ID sets exactly match.
@@ -217,16 +293,6 @@ def collect_regions(root,entry,fetch,sleep,max_pages,max_seconds,regions=REGIONS
                     m['state']='restart';H.atomic(base/code/'meta.json',m)
                     errors[code]={'code':'dataset-changed','page':1}
                     raise H.HiraError('dataset-changed',page=1)
-        if verification:
-            # Re-probe both ends of the nationwide list before publication.
-            for page in sorted({1,math.ceil(national/audit_meta['size'])}):
-                t,rs=request(page,audit_meta['size'],None)
-                cached=H.load(audit_root/f'page-{page:04d}.json')
-                if t!=national or H.membership(rs)!=H.membership(cached):
-                    audit_meta['state']='restart';H.atomic(audit_root/'meta.json',audit_meta)
-                    raise H.HiraError('dataset-changed',page=page)
-        valid,bad,coord=M.repair(rows,locators,audit_rows,audit_index,request)
-        verification.update(coord)
         # An exact nationwide identity audit may publish the located subset
         # plus the explicit unlocated roster, NOT a false 100% map result.
         safe_partial=bool(verification.get('nationalIdentityMatch') and bad and bad<=100 and bad/national<=.005)
@@ -236,6 +302,7 @@ def collect_regions(root,entry,fetch,sleep,max_pages,max_seconds,regions=REGIONS
         resolved.update(empty)
         run['resolvedEmptyRegions']=sorted(resolved);run['indirectCoverageRegions']=sorted(indirect)
         verification.update(nationalCoverageComplete=bool(verification.get('nationalIdentityMatch')),coordinatePartialAllowed=safe_partial)
+        phase='publication-ready'
         run['verification']=verification
         H.atomic(base/'run.json',run)
         message='전국 원본 기관 ID 전수 일치' if verification.get('nationalIdentityMatch') else '전국 및 시·도별 원본 건수·중복 검증 완료'
@@ -245,39 +312,53 @@ def collect_regions(root,entry,fetch,sleep,max_pages,max_seconds,regions=REGIONS
     except H.HiraError as e:fail(e)
 
 
+def request_full_page(request,page,size,total):
+    """Fetch same original page geometry using small queries if needed."""
+    try:return request(page,size,None)
+    except H.HiraError as e:
+        if e.code not in {'timeout','network','server'} or size<=100 or size%100:raise
+        rows=[]
+        for sub in range((page-1)*(size//100)+1,min(page*(size//100),math.ceil(total/100))+1):
+            try:st,sr=request(sub,100,None)
+            except H.HiraError as failure:
+                failure.progress.update(auditOriginalPage=page,auditFailedSubpage=sub)
+                raise
+            if st!=total or len(sr)!=min(100,total-(sub-1)*100):
+                raise H.HiraError('dataset-changed',page=page)
+            rows.extend(sr)
+        return total,rows
+
 def audit_national(root,entry,request,national):
-    """Independent, content-hashed national audit. A budget stop preserves every page."""
+    """Resume locally hashed pages; defer fresh first/last probes to final gate."""
+    stall=read_run(root)
     try:size=int(H.load(root/'meta.json')['size'])
     except (OSError,ValueError,TypeError,KeyError):size=max(100,min(1000,int(entry.get('pageSize',500))))
-    stall=read_run(root)
-    # Keep the existing page geometry. A timeout is not a reason to
-    # discard 104 already verified pages. Smaller subpage reads are optional.
-    t,first=request(1,size,None)
-    if t!=national:raise H.HiraError('dataset-changed',page=1)
-    if t>len(first) and len(first)<size:size=len(first)
-    if size<=0 or len(first)!=min(t,size) or math.ceil(t/size)>H.MAX_PAGES:raise H.HiraError('page-mismatch',page=1)
-    m,pages,seen=H.restore(root,t,size,first)
-    n=math.ceil(t/size)
+    try:
+        m,pages,seen=H.resume_local(root)
+    except H.HiraError:
+        # No usable local generation: require a genuine initial API response.
+        t,first=request_full_page(request,1,size,national)
+        if t!=national:raise H.HiraError('dataset-changed',page=1)
+        if t>len(first) and len(first)<size:size=len(first)
+        if size<=0 or len(first)!=min(t,size) or math.ceil(t/size)>H.MAX_PAGES:raise H.HiraError('page-mismatch',page=1)
+        m,pages,seen=H.restore(root,t,size,first)
+        if 1 not in pages:
+            H.store_page(root,m,1,first);pages[1]=first;seen.update(r['id'] for r in first)
+    if m['total']!=national:
+        m['state']='restart';H.atomic(root/'meta.json',m)
+        raise H.HiraError('dataset-changed',page=1)
+    t=national;size=m['size'];n=math.ceil(t/size)
+    print(f'HIRA national resume {len(pages)}/{n} next={next((p for p in range(1,n+1) if p not in pages),None)}',flush=True)
     try:
         for page in range(1,n+1):
             if page in pages:continue
-            if page==1:pt,rs=t,first
-            else:
-                try:pt,rs=request(page,size,None)
-                except H.HiraError as e:
-                    if e.code not in {'timeout','network','server'} or size<=100 or size%100:raise
-                    # Reconstruct just this original page from 100-row slices.
-                    pt=t;rs=[]
-                    for sub in range((page-1)*(size//100)+1,min(page*(size//100),math.ceil(t/100))+1):
-                        st,sr=request(sub,100,None)
-                        if st!=t or len(sr)!=min(100,t-(sub-1)*100):raise H.HiraError('dataset-changed',page=page)
-                        rs.extend(sr)
+            pt,rs=request_full_page(request,page,size,t)
             if pt!=t:raise H.HiraError('dataset-changed',page=page)
             if len(rs)!=min(size,t-(page-1)*size):raise H.HiraError('page-mismatch',page=page)
             ids={r['id'] for r in rs}
             if len(ids)!=len(rs) or ids&seen:raise H.HiraError('duplicate',page=page)
             H.store_page(root,m,page,rs);seen.update(ids)
-            if page==1 or page%10==0 or page==n:print(f'HIRA national audit {page}/{n} records={len(seen)}/{t}',flush=True)
+            print(f'HIRA national audit {page}/{n} records={len(seen)}/{t}',flush=True)
         if len(seen)!=national:raise H.HiraError('dataset-changed')
         H.atomic(root/'run.json',{'state':'validated','size':size})
         return seen,m

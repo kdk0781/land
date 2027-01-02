@@ -15,7 +15,7 @@ def geocode_address(address):
         try:
             params={'service':'address','request':'getCoord','version':'2.0','crs':'EPSG:4326','address':address,'type':kind,'format':'json','key':key}
             url='https://api.vworld.kr/req/address?'+urlencode(params)
-            with build_opener(H.NoRedirect()).open(Request(url,headers={'User-Agent':'RealDash-Location/3.7.4'}),timeout=15) as f:
+            with build_opener(H.NoRedirect()).open(Request(url,headers={'User-Agent':'RealDash-Location/3.7.5'}),timeout=15) as f:
                 raw=f.read(1024*1024+1)
             if len(raw)>1024*1024:continue
             d=json.loads(raw)['response']
@@ -65,3 +65,49 @@ def repair(rows,locators,audit_rows,audit_index,request):
         if H.coordinate_ok(candidate):valid.append({**candidate,'lat':float(candidate['lat']),'lon':float(candidate['lon'])})
         else:unlocated.append({'id':ident,'name':r['name'],'extra':r['extra'],'reason':'coordinates-unavailable'})
     return valid,len(unlocated),{'coordinateRepaired':repaired,'coordinateRecoveredHira':from_hira,'coordinateRecoveredGeocode':from_geocode,'coordinateUnresolved':len(unlocated),'unlocatedInstitutions':unlocated[:100]}
+
+def repair_checkpoint(root,rows,locators,audit_rows,audit_index,request,generation):
+    """Save positive coordinate evidence separately; never mutate raw HIRA pages.
+    A failed lookup is not a negative cache. Retry missing rows on later runs.
+    """
+    p=root/'coordinate-recovery.json'
+    try:
+        doc=H.load(p)
+        if doc.get('schema')!=1 or doc.get('generation')!=generation:raise ValueError()
+        saved=doc['records']
+        if not isinstance(saved,dict):raise ValueError()
+    except (OSError,ValueError,TypeError,KeyError,AttributeError):
+        saved={}
+    allowed={'HIRA 전국 원본','HIRA 원본 재조회','VWorld 주소 대표점'}
+    output=[];pending=[];errors={};from_hira=from_geocode=0;verified={};attempts=0
+    for r in rows:
+        ident=r['id']
+        if H.coordinate_ok(r):
+            output.append({**r,'lat':float(r['lat']),'lon':float(r['lon'])});continue
+        fingerprint=H.digest(r); item=saved.get(ident,{})
+        if not isinstance(item,dict):item={}
+        c=item.get('row',{})
+        if not (isinstance(c,dict) and item.get('fingerprint')==fingerprint and H.coordinate_ok(c) and item.get('sha256')==H.digest(c)
+                and c.get('id')==ident and c.get('name')==r['name'] and c.get('extra')==r['extra']
+                and c.get('coordinateSource') in allowed and H.coordinate_ok(c)):
+            c=None
+            if attempts<100:
+                attempts+=1
+                try:
+                    v,_,_=repair([r],locators,audit_rows,audit_index,request)
+                    if v:c=v[0]
+                except H.HiraError as e:
+                    errors[ident]=e.code
+            if c:
+                saved[ident]={'fingerprint':fingerprint,'row':c,'sha256':H.digest(c)}
+                H.atomic(p,{'schema':1,'generation':generation,'records':saved})
+        if c:
+            output.append(c);verified[ident]=saved[ident]
+            if c['coordinateSource']=='VWorld 주소 대표점':from_geocode+=1
+            else:from_hira+=1
+        else:pending.append({'id':ident,'name':r['name'],'extra':r['extra'],'reason':'coordinates-unavailable'})
+    H.atomic(p,{'schema':1,'generation':generation,'records':verified})
+    return output,len(pending),{'coordinateRepaired':from_hira+from_geocode,
+        'coordinateRecoveredHira':from_hira,'coordinateRecoveredGeocode':from_geocode,
+        'coordinateUnresolved':len(pending),'unlocatedInstitutions':pending[:100],
+        'coordinateRecoveryErrors':errors,'coordinateCheckpoint':True}

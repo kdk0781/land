@@ -16,6 +16,10 @@ if(d.nationalIdentityMatch===false)c.append(el('p','전국 기관 ID 불일치 �
 if(d.repairRegions?.length)c.append(el('small','다음 실행 재수집 대상 '+d.repairRegions.join(', ')));
 if(d.resolvedEmptyRegions?.length&&!d.checkpointOnly&&d.code==='ok')c.append(el('small','전국 대조 후 빈 응답 검증 완료 · '+d.resolvedEmptyRegions.join(', ')));
 if(d.nationalIdentityMatch===true&&!d.checkpointOnly&&d.code==='ok'&&Number.isFinite(d.validRecords)&&d.expectedRecords>0)c.append(el('small','공개 가능 좌표 '+d.validRecords.toLocaleString('ko-KR')+' / '+d.expectedRecords.toLocaleString('ko-KR')+'건 ('+(100*d.validRecords/d.expectedRecords).toFixed(2)+'%)'));
+if(d.checkpointResumeFirst)c.append(el('small','중간 저장 우선 복원 · 기존 페이지 재요청 없이 이어받기'));
+if(d.nationalAuditPhase==='final-national-probe'&&d.checkpointOnly)c.append(el('p','전국 페이지 확보 완료 · 첫/마지막 원본 재확인 대기 (공개 보류)'));
+if(d.nationalAuditPhase==='final-regional-probe'&&d.checkpointOnly)c.append(el('p','전국 원본 대조 후 지역 재확인 대기 (공개 보류)'));
+if(d.coordinateCheckpoint&&d.checkpointOnly)c.append(el('small','좌표 복구는 별도 중간 저장 · 공개 검증과 별개'));
 if(d.nationalAuditNextPage)c.append(el('small','전국 대조 다음 페이지 '+d.nationalAuditNextPage));
 if(d.deferredRegions?.length)c.append(el('small','지역 API 응답 대기 · '+d.deferredRegions.join(', ')+' (전국 원본 대조는 독립 진행)'));
 if(d.indirectCoverageRegions?.length&&d.nationalCoverageComplete===true&&!d.checkpointOnly)c.append(el('p','전국 기관 ID 검증 완료 · 직접 응답 미확인 지역 '+d.indirectCoverageRegions.join(', ')+' (지역 API 자체 복구는 미확인)'));

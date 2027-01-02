@@ -67,7 +67,7 @@ def fetch_xml(key,page,size,region=None):
     if region:params['sidoCd']=region
     url=ENDPOINT+'?'+urlencode(params)
     try:
-        with build_opener(NoRedirect()).open(Request(url,headers={'User-Agent':'RealDash-Location/3.7.4','Accept':'application/xml,text/xml'}),timeout=45) as f:
+        with build_opener(NoRedirect()).open(Request(url,headers={'User-Agent':'RealDash-Location/3.7.5','Accept':'application/xml,text/xml'}),timeout=45) as f:
             raw=f.read(MAX_BODY+1)
     except HTTPError as e:
         status=e.code
@@ -271,6 +271,18 @@ def checkpoint_progress(root):
             ids.update(current);count+=1
         return {'completedPages':count,'expectedPages':n,'collectedRecords':len(ids),'expectedRecords':total,'checkpointOnly':True}
     except (OSError,ValueError,TypeError,KeyError,ZeroDivisionError):return {}
+
+
+def resume_local(root):
+    """Read and verify an existing generation without a live first-page request.
+    This only authorizes collecting missing pages, NEVER public release.
+    """
+    root=Path(root)
+    if not checkpoint_progress(root):raise HiraError('checkpoint-invalid')
+    m=load(root/'meta.json')
+    pages={int(p):load(root/f'page-{int(p):04d}.json') for p in m['pages']}
+    if 1 not in pages or membership(pages[1])!=m.get('firstHash'):raise HiraError('checkpoint-invalid',page=1)
+    return m,pages,{r['id'] for rs in pages.values() for r in rs}
 
 def collect(root,entry,fetch=fetch_xml,sleep=time.sleep,max_pages=200,max_seconds=1500):
     # Test/custom fetches retain the original nationwide contract. Real runs
