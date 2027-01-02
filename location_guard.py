@@ -65,8 +65,16 @@ def validate_kind(folder,k,s):
                 a,b=coords(r['lat'],r['lon'])
                 require(name==(r['id'][:2] if k=='apartments' else tile(a,b))+'.json','분할 오류')
                 if k=='apartments': require(ID.fullmatch(r['id']) and r.get('address'),'단지 매칭 오류')
+            if k=='medical':require(ID.fullmatch(r['id']) and r['id'] not in seen,'의료기관 ID 중복 또는 형식 오류')
             seen.add(r['id'])
     require(len(seen)==s['count'],'고유 건수 오류')
+    if k=='medical' and 'unlocatedInstitutions' in s:
+        unlocated=s['unlocatedInstitutions'];ids=set()
+        require(isinstance(unlocated,list) and 0<len(unlocated)<=100,'미확인 좌표 목록 오류')
+        for r in unlocated:
+            require(set(r)=={'id','name','extra','reason'} and ID.fullmatch(r['id']) and isinstance(r['name'],str) and isinstance(r['extra'],str) and r['reason']=='coordinates-unavailable','미확인 기관 형식 오류')
+            require(r['id'] not in seen and r['id'] not in ids,'미확인 기관 중복');ids.add(r['id'])
+        require(s.get('identityVerifiedRecords')==len(seen)+len(ids) and s.get('rejected')==len(ids),'전국 기관 건수 불일치')
 def zone_tiles(g):
     require(g['type'] in ('Polygon','MultiPolygon'),'폴리곤 필요')
     polygons=[g['coordinates']] if g['type']=='Polygon' else g['coordinates']
@@ -173,7 +181,7 @@ def build(root,inputs,config,cat,budget,checkpoint=None,medical_pages=200,medica
             old=prior['sources'].get(k); entry=conf.get(k,{}); api=False
             try:
                 p=inputs/(k+('.geojson' if k=='zones' else '.csv'))
-                url=entry.get('url','');api=k=='medical' and entry.get('api')=='hira';rows=[];rejected=0;source='';extra={}
+                url=entry.get('url','');api=k=='medical' and entry.get('api')=='hira';rows=[];rejected=0;source='';extra={};diag={};verified_partial=False
                 if p.exists() or url or api:
                     if entry.get('allowPublish') is not True:
                         if api:raise H.HiraError('publish-disabled')
@@ -185,7 +193,14 @@ def build(root,inputs,config,cat,budget,checkpoint=None,medical_pages=200,medica
                         raw=p.read_bytes() if p.exists() else download(url.replace('{serviceKey}',quote(os.environ.get('LOCATION_DATA_KEY',''),safe='')))
                         rows,rejected=normalize(k,raw,cat)
                     source=str(entry.get('source',k))[:120]
-                    require(rows and rejected/(len(rows)+rejected)<=min(.05,max(0,float(entry.get('maxRejectedFraction',0)))),'누락 또는 잘못된 행: 정규화 원본 확인')
+                    # An independently verified complete institution roster
+                    # can keep missing coordinates separately. This never
+                    # relaxes normal CSV, region or nationwide ID validation.
+                    unlocated=diag.get('unlocatedInstitutions',[])
+                    verified_partial=bool(api and not p.exists() and diag.get('coordinatePartialAllowed') is True and diag.get('nationalIdentityMatch') is True and diag.get('nationalCoverageComplete') is True and diag.get('checkpointOnly') is False and all(diag.get(k)==0 for k in ('missingRecords','unexpectedRecords','duplicateRecords')) and 0<rejected<=100 and len(unlocated)==rejected and len(rows)+rejected==diag.get('expectedRecords') and rejected/(len(rows)+rejected)<=.005)
+                    require(rows and (verified_partial or rejected/(len(rows)+rejected)<=min(.05,max(0,float(entry.get('maxRejectedFraction',0))))),'누락 또는 잘못된 행: 정규화 원본 확인')
+                    if verified_partial:
+                        extra.update(unlocatedInstitutions=unlocated,identityVerifiedRecords=diag['expectedRecords'])
                     if k=='apartments' and old:
                         merged={r['id']:r for r in file_records(t/'prior',k) if r['id'] in cat and r['address']==' '.join(cat[r['id']][1:4]+[cat[r['id']][5]])}
                         merged.update({r['id']:r for r in rows});rows=list(merged.values())
@@ -203,7 +218,7 @@ def build(root,inputs,config,cat,budget,checkpoint=None,medical_pages=200,medica
                     if api:raise H.HiraError('shrink',progress=result['diagnostics'].get(k,{}))
                     raise ValueError('급감 감지')
                 result['sources'][k]=s;result['status'][k]='partial' if extra.get('failed') or extra.get('pending') or rejected else 'ok'
-                if api and not p.exists(): consume_medical=True
+                if api and not p.exists() and not rejected and not diag.get('indirectCoverageRegions'): consume_medical=True
             except Exception as e:
                 if (work/k).exists(): shutil.rmtree(work/k)
                 result['sources'].pop(k,None)
@@ -240,6 +255,10 @@ if __name__=='__main__':
     elif a.mode=='report':
         m=manifest(root);d=m.get('diagnostics',{}).get('medical',{});conf=read(Path(a.config)) if Path(a.config).exists() else {}
         print('LOCATION GUARD: '+json.dumps({'status':m.get('status',{}),'medical':d},ensure_ascii=False),flush=True)
+        if d.get('nationalCoverageComplete') and d.get('indirectCoverageRegions'):
+            print('::warning::전국 기관 ID 검증 완료. 일부 지역 API 직접 응답은 확인되지 않았습니다.',flush=True)
+        if d.get('nationalCoverageComplete') and d.get('coordinateUnresolved'):
+            print('::warning::전국 기관 ID 검증 완료. 좌표 미확인 기관은 지도 분석에서 분리했습니다.',flush=True)
         if conf.get('medical',{}).get('api')=='hira' and (m.get('status',{}).get('medical') not in ('ok','partial') or d.get('code') not in (None,'ok')):
             raise SystemExit(2)
     elif a.mode=='stage': stage(root,Path(a.output))

@@ -67,7 +67,7 @@ def fetch_xml(key,page,size,region=None):
     if region:params['sidoCd']=region
     url=ENDPOINT+'?'+urlencode(params)
     try:
-        with build_opener(NoRedirect()).open(Request(url,headers={'User-Agent':'RealDash-Location/3.7.3','Accept':'application/xml,text/xml'}),timeout=45) as f:
+        with build_opener(NoRedirect()).open(Request(url,headers={'User-Agent':'RealDash-Location/3.7.4','Accept':'application/xml,text/xml'}),timeout=45) as f:
             raw=f.read(MAX_BODY+1)
     except HTTPError as e:
         status=e.code
@@ -90,7 +90,7 @@ def classify(code):
     if code=='03':return 'empty'
     return 'api-error'
 # Common public-data error 22 = limited number of service requests (quota).
-def parse(raw,page,size,region=None,allow_empty=False):
+def parse(raw,page,size,region=None,allow_empty=False,address_sink=None):
     try:
         root=ET.fromstring(raw)
         for el in root.iter():el.tag=el.tag.rsplit('}',1)[-1]
@@ -124,6 +124,10 @@ def parse(raw,page,size,region=None,allow_empty=False):
             if hid in seen:raise HiraError('duplicate',page=page)
             seen.add(hid)
             # Keep only public facility fields, strip encrypted source ID and all contact data.
+            if address_sink is not None:
+                # Only callers repairing known IDs retain addresses temporarily.
+                address=(item.findtext('addr') or '').strip()
+                if address:address_sink[hid]=address
             rows.append({'id':hid,'name':(item.findtext('yadmNm') or '').strip(),'lat':(item.findtext('YPos') or item.findtext('yPos') or '').strip(),'lon':(item.findtext('XPos') or item.findtext('xPos') or '').strip(),'extra':(item.findtext('clCdNm') or '').strip()})
         return total,rows
     except HiraError:raise

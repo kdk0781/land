@@ -37,7 +37,7 @@ class FinalValidationTest(unittest.TestCase):
         self.assertFalse(d['checkpointOnly']);self.assertEqual(d['regionalErrors'],{})
         H.consumed(self.root);self.assertEqual(H.load(self.root/'regional'/'national-audit'/'meta.json')['state'],'consumed')
     def test_resume_existing_regional_checkpoint_and_national_audit(self):
-        self.empty='timeout'
+        self.empty='timeout';self.block_page=3
         with self.assertRaises(H.HiraError):self.run_regions()
         self.assertTrue(C.usable(self.root));saved=(self.root/'regional'/'110000'/'page-0002.json').read_bytes()
         self.empty='explicit';self.block_page=3;self.calls.clear()
