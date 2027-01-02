@@ -13,6 +13,11 @@ on:
         description: 'VWorld 주소 조회 최대 건수 (0~500)'
         type: string
         default: '100'
+      medical_target:
+        description: 'auto=전체 독립 복구 / national=전국 페이지 집중 / coordinates=좌표만 / region=지역 응답만 (저장분 충분할 때)'
+        type: choice
+        options: [auto, national, coordinates, region]
+        default: auto
       medical_pages:
         description: '이번 실행 의료 페이지 최대 수 (기본 200, 중간 저장 후 이어받기)'
         type: string
@@ -92,6 +97,7 @@ jobs:
           LOCATION_DATA_KEY: ${{ secrets.LOCATION_DATA_KEY }}
           LOCATION_GEOCODE_ALLOWED: ${{ vars.LOCATION_GEOCODE_ALLOWED }}
           BUDGET: ${{ inputs.budget || '100' }}
+          LOCATION_MEDICAL_TARGET: ${{ inputs.medical_target || 'auto' }}
           MEDICAL_PAGES: ${{ inputs.medical_pages || '200' }}
         run: |
           python location_guard.py build --catalog "$RUNNER_TEMP/location-index/catalog.json" --budget "$BUDGET" --checkpoint "$RUNNER_TEMP/location-checkpoint" --medical-pages "$MEDICAL_PAGES" --medical-seconds 2100
